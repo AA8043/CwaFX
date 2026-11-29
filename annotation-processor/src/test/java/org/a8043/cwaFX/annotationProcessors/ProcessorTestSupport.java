@@ -52,5 +52,12 @@ abstract class ProcessorTestSupport {
                 && diagnostic.getMessage(Locale.ROOT).contains(message)
                 && diagnostic.getLineNumber() > 0), diagnostics::toString);
         }
+
+        void assertWarning(String message) {
+            assertSuccess();
+            assertTrue(diagnostics.stream().anyMatch(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.WARNING
+                && diagnostic.getMessage(Locale.ROOT).contains(message)
+                && diagnostic.getLineNumber() > 0), diagnostics::toString);
+        }
     }
 }

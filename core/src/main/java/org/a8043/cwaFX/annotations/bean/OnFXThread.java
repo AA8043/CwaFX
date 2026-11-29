@@ -4,7 +4,7 @@ import java.lang.annotation.*;
 
 /**
  * Marks a method to be executed on the JavaFX Application Thread.
- * This annotation can be applied to framework-invoked method.
+ * Takes effect when the method is invoked through {@link org.a8043.cwaFX.Util#invokeMethod}.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
