@@ -4,6 +4,7 @@ import org.a8043.cwaFX.annotations.bean.Autowired;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
 import org.a8043.cwaFX.events.NewBeanEvent;
+import org.a8043.cwaFX.events.InitEvent;
 import org.a8043.cwaFX.userEvent.Event;
 import org.a8043.cwaFX.userEvent.EventPublisher;
 import org.a8043.cwaFX.userEvent.UserEventWrapper;
@@ -52,6 +53,20 @@ class CoreInfrastructureTest {
         IllegalStateException failure = assertThrows(IllegalStateException.class,
             () -> context.getBean(PrivateConstructorBean.class, ""));
         assertTrue(failure.getMessage().contains(PrivateConstructorBean.class.getName()));
+    }
+
+    @Test
+    void parameterizedSingletonCanBeCreatedBeforeAutomaticInitialization() {
+        CwaFX cwaFX = new CwaFX(CoreInfrastructureTest.class, new String[0]);
+        AppContext context = cwaFX.getContext();
+        context.getClasses().getClassMap().put(ParameterizedSingleton.class,
+            Arrays.stream(ParameterizedSingleton.class.getAnnotations()).toList());
+
+        ParameterizedSingleton bean = context.getBean(ParameterizedSingleton.class, "", "configured");
+        cwaFX.notifyEvent(new InitEvent(0));
+
+        assertEquals("configured", bean.value);
+        assertSame(bean, context.getBean(ParameterizedSingleton.class, ""));
     }
 
     @Test
@@ -104,6 +119,15 @@ class CoreInfrastructureTest {
     }
 
     public static class PublicBean {
+    }
+
+    @Bean
+    public static class ParameterizedSingleton {
+        private final String value;
+
+        public ParameterizedSingleton(String value) {
+            this.value = value;
+        }
     }
 
     public static class PrivateConstructorBean {
