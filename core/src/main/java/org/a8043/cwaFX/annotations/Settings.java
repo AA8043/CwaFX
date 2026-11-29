@@ -11,7 +11,7 @@ import java.lang.annotation.*;
 @Target(ElementType.TYPE)
 public @interface Settings {
     /**
-     * Specifies the path to the settings file.
+     * Specifies the non-blank path to the settings file.
      *
      * @return the path to the settings file
      */

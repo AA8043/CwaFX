@@ -1,0 +1,42 @@
+package org.a8043.cwaFX.annotationProcessors;
+
+import com.google.auto.service.AutoService;
+import org.a8043.cwaFX.annotations.Settings;
+import org.a8043.cwaFX.annotations.bean.Bean;
+
+import javax.annotation.processing.*;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
+import javax.tools.Diagnostic;
+import java.util.Set;
+
+@AutoService(Processor.class)
+@SupportedAnnotationTypes("org.a8043.cwaFX.annotations.Settings")
+@SupportedSourceVersion(SourceVersion.RELEASE_21)
+public class SettingsProcessor extends AbstractProcessor {
+    @Override
+    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+        for (Element element : roundEnv.getElementsAnnotatedWith(Settings.class)) {
+            TypeElement type = (TypeElement) element;
+            if ((type.getKind() != ElementKind.CLASS && type.getKind() != ElementKind.RECORD)
+                || type.getModifiers().contains(Modifier.ABSTRACT)) {
+                error("@Settings must annotate a concrete class", type);
+            }
+            Bean bean = type.getAnnotation(Bean.class);
+            if (bean != null && !bean.single()) {
+                error("@Settings class must not use @Bean(single = false)", type);
+            }
+            if (type.getAnnotation(Settings.class).value().isBlank()) {
+                error("@Settings file path must not be blank", type);
+            }
+        }
+        return true;
+    }
+
+    private void error(String message, Element element) {
+        processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    }
+}
