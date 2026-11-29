@@ -67,4 +67,5 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("processor.test.classpath", sourceSets["test"].runtimeClasspath.asPath)
 }
