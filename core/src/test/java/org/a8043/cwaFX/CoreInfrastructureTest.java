@@ -102,6 +102,29 @@ class CoreInfrastructureTest {
     }
 
     @Test
+    void fieldAccessorSupportsPrimitiveStaticAndOrdinaryFinalFields() throws Exception {
+        InjectionFields fields = new InjectionFields();
+        Object dependency = new Object();
+
+        new FieldAccessor(InjectionFields.class.getDeclaredField("number"), fields).set(42);
+        new FieldAccessor(InjectionFields.class.getDeclaredField("shared"), fields).set(dependency);
+        new FieldAccessor(InjectionFields.class.getDeclaredField("fixed"), fields).set(dependency);
+
+        assertEquals(42, fields.number);
+        assertSame(dependency, InjectionFields.shared);
+        assertSame(dependency, fields.fixed);
+    }
+
+    @Test
+    void fieldAccessorCannotModifyStaticFinalFieldsOrRecordComponents() throws Exception {
+        assertThrows(IllegalAccessException.class, () ->
+            new FieldAccessor(InjectionFields.class.getDeclaredField("CONSTANT"), new InjectionFields()).set(new Object()));
+        assertThrows(IllegalAccessException.class, () ->
+            new FieldAccessor(ImmutableDependency.class.getDeclaredField("value"), new ImmutableDependency(null))
+                .set(new Object()));
+    }
+
+    @Test
     void eventPublisherWrapsApplicationEventsBeforeNotification() {
         CwaFX cwaFX = new CwaFX(CoreInfrastructureTest.class, new String[0]);
         AtomicReference<UserEventWrapper> received = new AtomicReference<>();
@@ -120,6 +143,15 @@ class CoreInfrastructureTest {
 
     public static class PublicBean {
     }
+
+    static class InjectionFields {
+        static final Object CONSTANT = new Object();
+        static Object shared;
+        final Object fixed = null;
+        int number;
+    }
+
+    record ImmutableDependency(Object value) {}
 
     @Bean
     public static class ParameterizedSingleton {
