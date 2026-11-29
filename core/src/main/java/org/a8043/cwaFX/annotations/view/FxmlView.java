@@ -11,6 +11,7 @@ import java.lang.annotation.*;
 public @interface FxmlView {
     /**
      * Specifies the name of the view bean (a {@link javafx.scene.Node}).
+     * An empty value uses an automatically generated name; an explicit name must not be blank.
      *
      * @return the name of the view bean
      */
