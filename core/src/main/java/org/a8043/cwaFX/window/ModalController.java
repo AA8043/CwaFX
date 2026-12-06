@@ -29,6 +29,14 @@ public class ModalController<N extends Node> {
 
     void setCleanup(Runnable cleanup) { this.cleanup = cleanup; }
 
+    void addCleanup(Runnable additional) {
+        Runnable previous = cleanup;
+        cleanup = () -> {
+            try { previous.run(); }
+            finally { additional.run(); }
+        };
+    }
+
     boolean isClosing() { return closing; }
 
     void play(Animation animation) {

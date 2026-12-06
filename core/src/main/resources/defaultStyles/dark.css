@@ -1002,3 +1002,22 @@
     -fx-background-color: #313846;
     -fx-text-fill: -fx-primary;
 }
+.command-palette {
+    -fx-padding: 8px;
+}
+.command-palette .list-view {
+    -fx-background-color: #2a2e38;
+    -fx-border-color: #3d434f;
+    -fx-border-radius: 4px;
+}
+.command-palette .list-cell {
+    -fx-background-color: #2a2e38;
+    -fx-text-fill: #e4e6eb;
+    -fx-padding: 9px;
+}
+.command-palette .list-cell:filled:selected {
+    -fx-background-color: #365576;
+}
+.command-palette .command-error {
+    -fx-text-fill: #ff9d98;
+}

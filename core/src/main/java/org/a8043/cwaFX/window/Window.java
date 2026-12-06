@@ -25,6 +25,9 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 import lombok.Getter;
 import org.a8043.cwaFX.I18n;
+import org.a8043.cwaFX.commands.CommandContext;
+import org.a8043.cwaFX.commands.CommandPalette;
+import org.a8043.cwaFX.commands.CommandRegistry;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.events.KeyPressEvent;
 import org.a8043.cwaFX.keyMapping.KeyMappings;
@@ -54,6 +57,7 @@ public class Window {
     private final WindowNavigation navigation;
     private final List<Runnable> listenerCleanup = new ArrayList<>();
     private final Set<ModalController<?>> modals = new LinkedHashSet<>();
+    private ModalController<CommandPalette> commandPalette;
     private final Set<NotificationController> notifications = new LinkedHashSet<>();
     @Getter
     private boolean disposed;
@@ -238,6 +242,35 @@ public class Window {
 
     private static final Duration MODAL_OPEN_DURATION  = Duration.millis(220);
     private static final Duration MODAL_CLOSE_DURATION = Duration.millis(180);
+
+    /** Opens the explicitly registered commands for this window. No shortcut is installed automatically. */
+    public ModalController<CommandPalette> showCommandPalette() {
+        requireActive();
+        if (commandPalette != null && !commandPalette.isClosing()) {
+            commandPalette.getNode().focusSearch();
+            return commandPalette;
+        }
+        Node previousFocus = scene.getFocusOwner();
+        CommandRegistry registry = windowCreator.getContext().getBean(CommandRegistry.class, "CommandRegistry");
+        CommandPalette view = new CommandPalette(registry, new CommandContext(this));
+        view.maxWidthProperty().bind(javafx.beans.binding.Bindings.max(160,
+            javafx.beans.binding.Bindings.min(560, pane.widthProperty().subtract(64))));
+        view.maxHeightProperty().bind(javafx.beans.binding.Bindings.max(120, pane.heightProperty().subtract(128)));
+        ModalController<CommandPalette> controller = showModal(I18n.get("command.title"), view);
+        commandPalette = controller;
+        view.setOnCloseRequest(() -> { view.close(); controller.close(); });
+        controller.addCleanup(() -> {
+            view.close();
+            view.maxWidthProperty().unbind();
+            view.maxHeightProperty().unbind();
+            if (commandPalette == controller) {
+                commandPalette = null;
+                if (!disposed && previousFocus != null && previousFocus.getScene() == scene) previousFocus.requestFocus();
+            }
+        });
+        Platform.runLater(view::focusSearch);
+        return controller;
+    }
 
     public <N extends Node> ModalController<N> showModal(String name, N node) {
         requireActive();

@@ -148,6 +148,9 @@ window.replace("editPage", 1001L);
 
 ## 后台任务
 
+需要将后台操作同时提供给菜单、快捷键和搜索入口时，可使用[命令注册表与命令面板](commands.md)。
+声明为后台执行的命令会为每次调用创建新 Task，使用这里的任务池和活动任务列表。
+
 使用 JavaFX `Task`，通过 `Tasks` 执行。线程池大小由 `taskThreadPoolSize` 控制：
 
 ```java

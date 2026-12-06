@@ -9,6 +9,7 @@ Java 21。
 - `@Initialize`、`@PreDestroy`、`@OnEvent`、`@OnKeyPressed` 生命周期和事件回调
 - `@FxmlView` 自动加载 FXML 并注册为 `Node` Bean
 - 窗口级页面导航，支持页面参数、替换、返回栈和返回结果
+- 显式命令注册、可搜索命令面板和统一进程内调用，支持参数校验与后台执行
 - `WindowCreator`/`Window` 提供窗口、模态框、通知和默认样式支持
 - `Tasks` 统一管理 JavaFX `Task`，提供可绑定的任务列表视图
 - `@Settings` 从 JSON 文件加载并在退出时保存设置
@@ -108,6 +109,7 @@ public class GreetingService {
 - [`docs/quick-start.md`](docs/quick-start.md)：从依赖、资源到第一个窗口
 - [`docs/components-and-lifecycle.md`](docs/components-and-lifecycle.md)：Bean、注入、生命周期和事件注解
 - [`docs/forms.md`](docs/forms.md)：动态表单、校验、提交事件和 FXML 声明
+- [`docs/commands.md`](docs/commands.md)：命令注册、搜索面板、菜单/快捷键接入和进程内自动化
 - [`docs/interface-and-tasks.md`](docs/interface-and-tasks.md)：窗口、FXML、模态框、通知和后台任务
 - [`docs/configuration-and-i18n.md`](docs/configuration-and-i18n.md)：`app.json`、设置文件、语言资源和快捷键
 

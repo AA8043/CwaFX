@@ -1,0 +1,300 @@
+package org.a8043.cwaFX.commands;
+
+import javafx.application.Platform;
+import javafx.beans.InvalidationListener;
+import javafx.scene.Node;
+import javafx.scene.control.*;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
+import org.a8043.cwaFX.I18n;
+
+import java.util.*;
+import java.util.function.Supplier;
+
+/** Searchable, embeddable command UI. Construct, use and close on FX. Close detaches registry listeners. */
+public final class CommandPalette extends VBox implements AutoCloseable {
+    private final CommandRegistry registry;
+    private final CommandContext context;
+    private final TextField search = new TextField();
+    private final ListView<CommandDescriptor> list = new ListView<>();
+    private final VBox fields = new VBox(8);
+    private final ScrollPane fieldsScroll = new ScrollPane(fields);
+    private final Label heading = new Label();
+    private final Label status = new Label();
+    private final Button execute = new Button(I18n.get("command.run"));
+    private final Button back = new Button(I18n.get("command.back"));
+    private final Button cancel = new Button(I18n.get("command.cancel"));
+    private final ProgressIndicator progress = new ProgressIndicator();
+    private final Map<String, Editor> editors = new LinkedHashMap<>();
+    private final InvalidationListener registryChanged = observable -> refresh();
+    private final javafx.event.EventHandler<KeyEvent> keys = this::handleKey;
+    private CommandDescriptor editing;
+    private Map<String, Object> confirmationArguments;
+    private Runnable onCloseRequest;
+    private boolean executing;
+    private boolean closed;
+
+    public CommandPalette(CommandRegistry registry, CommandContext context) {
+        requireFxThread();
+        this.registry = Objects.requireNonNull(registry, "Registry");
+        this.context = Objects.requireNonNull(context, "Context");
+        getStyleClass().add("command-palette");
+        setSpacing(10);
+        setPrefWidth(560);
+        setMaxWidth(560);
+        setMinSize(0, 0);
+        search.setId("command-search");
+        search.setPromptText(I18n.get("command.search"));
+        list.setId("command-list");
+        list.setPrefHeight(260);
+        list.setMinHeight(60);
+        fieldsScroll.setFitToWidth(true);
+        fieldsScroll.setPrefViewportHeight(220);
+        fieldsScroll.setMinHeight(60);
+        fieldsScroll.getStyleClass().add("command-fields");
+        list.setCellFactory(view -> new ListCell<>() {
+            @Override protected void updateItem(CommandDescriptor item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.title() + "  ·  " + item.id()
+                    + (registry.isAvailable(item.id(), context) ? "" : "  (" + I18n.get("command.unavailable") + ")"));
+                setOpacity(empty || item == null || registry.isAvailable(item.id(), context) ? 1 : 0.55);
+            }
+        });
+        list.setOnMouseClicked(event -> { if (event.getClickCount() == 2) select(); });
+        search.textProperty().addListener((observable, previous, value) -> refresh());
+        list.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> updateAction());
+        heading.setWrapText(true);
+        heading.setId("command-heading");
+        status.setWrapText(true);
+        status.setId("command-status");
+        execute.setId("command-execute");
+        back.setId("command-back");
+        cancel.setId("command-cancel");
+        execute.setDefaultButton(false);
+        execute.setOnAction(event -> { if (editing == null) select(); else submit(); });
+        back.setOnAction(event -> showList());
+        cancel.setOnAction(event -> { if (editing != null) registry.cancel(editing.id()); });
+        progress.setMaxSize(20, 20);
+        HBox actions = new HBox(8, execute, back, cancel, progress);
+        getChildren().addAll(search, list, heading, fieldsScroll, status, actions);
+        VBox.setVgrow(list, Priority.ALWAYS);
+        VBox.setVgrow(fieldsScroll, Priority.ALWAYS);
+        addEventFilter(KeyEvent.KEY_PRESSED, keys);
+        registry.revisionProperty().addListener(registryChanged);
+        showList();
+    }
+
+    /** Host callback for Escape or a successful invocation. Embedded hosts choose how to dismiss. */
+    public void setOnCloseRequest(Runnable callback) { requireFxThread(); onCloseRequest = callback; }
+
+    public void focusSearch() {
+        requireFxThread();
+        if (!closed && editing == null) search.requestFocus();
+    }
+
+    private void refresh() {
+        if (closed) return;
+        if (editing != null && !executing && !registry.getCommands().contains(editing)) {
+            showList();
+            status.setText(I18n.get("command.result.NOT_FOUND"));
+            return;
+        }
+        if (editing == null) {
+            String selected = list.getSelectionModel().getSelectedItem() == null ? null
+                : list.getSelectionModel().getSelectedItem().id();
+            String query = search.getText().strip().toLowerCase(Locale.ROOT);
+            List<CommandDescriptor> matches = registry.getCommands().stream()
+                .filter(command -> matches(command, query))
+                .sorted(Comparator.comparingInt((CommandDescriptor command) -> rank(command, query))
+                    .thenComparing(command -> command.title().toLowerCase(Locale.ROOT))
+                    .thenComparing(CommandDescriptor::id)).toList();
+            list.getItems().setAll(matches);
+            list.getSelectionModel().select(matches.stream().filter(command -> command.id().equals(selected))
+                .findFirst().orElse(matches.isEmpty() ? null : matches.getFirst()));
+            status.setText(matches.isEmpty() ? I18n.get("command.empty") : "");
+            list.refresh();
+        }
+        updateAction();
+    }
+
+    private static boolean matches(CommandDescriptor command, String query) {
+        return command.title().toLowerCase(Locale.ROOT).contains(query)
+            || command.id().toLowerCase(Locale.ROOT).contains(query)
+            || command.description().toLowerCase(Locale.ROOT).contains(query)
+            || command.keywords().stream().anyMatch(keyword -> keyword.toLowerCase(Locale.ROOT).contains(query));
+    }
+
+    private static int rank(CommandDescriptor command, String query) {
+        return command.title().toLowerCase(Locale.ROOT).startsWith(query)
+            || command.id().toLowerCase(Locale.ROOT).startsWith(query) ? 0 : 1;
+    }
+
+    private void select() {
+        if (closed || executing) return;
+        CommandDescriptor command = list.getSelectionModel().getSelectedItem();
+        if (command == null || !registry.isAvailable(command.id(), context)) return;
+        editing = command;
+        confirmationArguments = null;
+        heading.setText(command.title() + (command.description().isBlank() ? "" : "\n" + command.description()));
+        editors.clear();
+        fields.getChildren().clear();
+        for (CommandParameter parameter : command.parameters()) {
+            Node control;
+            Supplier<Object> read;
+            if (parameter.type() == CommandParameter.Type.BOOLEAN) {
+                ComboBox<Boolean> input = new ComboBox<>();
+                input.getItems().addAll(true, false);
+                input.setConverter(new javafx.util.StringConverter<>() {
+                    @Override public String toString(Boolean value) {
+                        return value == null ? "" : I18n.get("command.boolean." + value);
+                    }
+                    @Override public Boolean fromString(String value) {
+                        throw new UnsupportedOperationException("The boolean selector is not editable.");
+                    }
+                });
+                input.setValue((Boolean) parameter.defaultValue());
+                control = input;
+                read = input::getValue;
+            } else if (parameter.type() == CommandParameter.Type.ENUM) {
+                ComboBox<String> input = new ComboBox<>();
+                input.getItems().setAll(parameter.choices());
+                input.setValue((String) parameter.defaultValue());
+                control = input;
+                read = input::getValue;
+            } else {
+                TextField input = new TextField(parameter.defaultValue() == null ? "" : parameter.defaultValue().toString());
+                control = input;
+                read = () -> input.getText().isEmpty() && !parameter.required() && parameter.defaultValue() == null
+                    ? null : parameter.parse(input.getText());
+            }
+            control.setId("command-argument-" + parameter.name());
+            Label error = new Label();
+            error.getStyleClass().add("command-error");
+            error.setWrapText(true);
+            Label label = new Label(parameter.label() + (parameter.required() ? " *" : ""));
+            label.setLabelFor(control);
+            fields.getChildren().add(new VBox(3, label, control, error));
+            editors.put(parameter.name(), new Editor(parameter, control, read, error));
+        }
+        visible(search, false);
+        visible(list, false);
+        visible(heading, true);
+        visible(fieldsScroll, true);
+        visible(back, true);
+        status.setText("");
+        updateAction();
+        if (editors.isEmpty()) submit();
+        else editors.values().iterator().next().control.requestFocus();
+    }
+
+    private void submit() {
+        if (closed || executing || editing == null || !registry.isAvailable(editing.id(), context)) return;
+        Map<String, Object> arguments = confirmationArguments;
+        boolean confirmed = arguments != null;
+        if (!confirmed) {
+            arguments = new LinkedHashMap<>();
+            boolean valid = true;
+            for (Editor editor : editors.values()) {
+                editor.error.setText("");
+                try { arguments.put(editor.parameter.name(), editor.parameter.normalize(editor.read.get())); }
+                catch (IllegalArgumentException failure) {
+                    editor.error.setText(I18n.get(failure.getMessage()));
+                    valid = false;
+                }
+            }
+            if (!valid) return;
+        }
+        Map<String, Object> submitted = Collections.unmodifiableMap(new LinkedHashMap<>(arguments));
+        executing = true;
+        status.setText(I18n.get("command.running"));
+        updateAction();
+        registry.execute(editing.id(), submitted, confirmed ? context.withConfirmation() : context)
+            .whenComplete((result, failure) -> {
+                Runnable update = () -> {
+                    if (closed) return;
+                    executing = false;
+                    CommandResult actual = failure == null ? result : CommandResult.of(CommandResult.Code.FAILED);
+                    if (actual.code() == CommandResult.Code.CONFIRMATION_REQUIRED) {
+                        confirmationArguments = submitted;
+                        status.setText(I18n.get("command.confirm.prompt", editing.title()));
+                    } else {
+                        confirmationArguments = null;
+                        status.setText(I18n.get(actual.messageKey()));
+                        actual.parameterErrors().forEach((name, key) -> {
+                            Editor editor = editors.get(name);
+                            if (editor != null) editor.error.setText(I18n.get(key));
+                        });
+                    }
+                    updateAction();
+                    if (actual.succeeded() && onCloseRequest != null) onCloseRequest.run();
+                };
+                if (Platform.isFxApplicationThread()) update.run();
+                else Platform.runLater(update);
+            });
+    }
+
+    private void showList() {
+        if (closed || executing) return;
+        editing = null;
+        confirmationArguments = null;
+        editors.clear();
+        fields.getChildren().clear();
+        visible(search, true);
+        visible(list, true);
+        visible(heading, false);
+        visible(fieldsScroll, false);
+        visible(back, false);
+        refresh();
+        search.requestFocus();
+    }
+
+    private void updateAction() {
+        CommandDescriptor command = editing == null ? list.getSelectionModel().getSelectedItem() : editing;
+        execute.setDisable(closed || executing || command == null || !registry.isAvailable(command.id(), context));
+        execute.setText(I18n.get(confirmationArguments == null ? "command.run" : "command.confirm"));
+        back.setDisable(executing);
+        fields.setDisable(executing || confirmationArguments != null);
+        visible(progress, executing);
+        visible(cancel, executing && editing != null && editing.thread() == CommandDescriptor.ExecutionThread.BACKGROUND);
+    }
+
+    private void handleKey(KeyEvent event) {
+        if (closed) return;
+        if (event.getCode() == KeyCode.ESCAPE) {
+            if (editing != null && !executing) showList();
+            else if (onCloseRequest != null) onCloseRequest.run();
+            event.consume();
+        } else if (event.getCode() == KeyCode.ENTER) {
+            if (event.getTarget() instanceof ButtonBase) return;
+            if (event.getTarget() instanceof ComboBox<?> combo && combo.isShowing()) return;
+            if (editing == null) select(); else submit();
+            event.consume();
+        } else if (editing == null && (event.getCode() == KeyCode.DOWN || event.getCode() == KeyCode.UP)) {
+            if (event.getCode() == KeyCode.DOWN) list.getSelectionModel().selectNext();
+            else list.getSelectionModel().selectPrevious();
+            list.scrollTo(list.getSelectionModel().getSelectedIndex());
+            event.consume();
+        }
+    }
+
+    private static void visible(Node node, boolean value) { node.setVisible(value); node.setManaged(value); }
+
+    @Override public void close() {
+        requireFxThread();
+        if (closed) return;
+        closed = true;
+        registry.revisionProperty().removeListener(registryChanged);
+        removeEventFilter(KeyEvent.KEY_PRESSED, keys);
+        onCloseRequest = null;
+        setDisable(true);
+    }
+
+    private static void requireFxThread() {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("Command palette requires the FX thread.");
+    }
+
+    private record Editor(CommandParameter parameter, Node control, Supplier<Object> read, Label error) { }
+}

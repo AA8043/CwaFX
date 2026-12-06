@@ -15,6 +15,7 @@ import org.a8043.cwaFX.events.InitEvent;
 import org.a8043.cwaFX.keyMapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.tasks.Tasks;
+import org.a8043.cwaFX.commands.CommandRegistry;
 import org.a8043.cwaFX.userEvent.EventPublisher;
 import org.a8043.cwaFX.userEvent.UserEventWrapper;
 import org.a8043.cwaFX.window.WindowCreator;
@@ -128,7 +129,9 @@ public class CwaFX {
         }
         try {
             context.addBean(new BeanKey(FXApp.class, "FXApp"), FXApp.getInstance());
-            context.addBean(new BeanKey(Tasks.class, "Tasks"), new Tasks(this));
+            Tasks tasks = new Tasks(this);
+            context.addBean(new BeanKey(Tasks.class, "Tasks"), tasks);
+            context.addBean(new BeanKey(CommandRegistry.class, "CommandRegistry"), new CommandRegistry(this, tasks));
 
             log.info("Scanning classes...");
             ClassUtil.scanPackage(clazz.getPackageName()).forEach(c ->
