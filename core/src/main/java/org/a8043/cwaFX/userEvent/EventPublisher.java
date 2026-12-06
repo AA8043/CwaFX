@@ -7,6 +7,16 @@ import org.a8043.cwaFX.CwaFX;
 public class EventPublisher {
     private final CwaFX cwaFX;
 
+    /**
+     * Synchronously dispatches an event to handlers matching its concrete class.
+     * Handlers run on the publishing thread unless annotated with
+     * {@link org.a8043.cwaFX.annotations.bean.OnFXThread}; such handlers run on the FX
+     * thread and the publisher waits for them. Handler order is unspecified.
+     *
+     * @param event the event to publish
+     * @throws RuntimeException if dispatch or a handler fails, aborting remaining dispatch;
+     *         checked handler exceptions are wrapped in {@link IllegalStateException}
+     */
     public void publish(Event event) {
         cwaFX.notifyEvent(new UserEventWrapper(event));
     }

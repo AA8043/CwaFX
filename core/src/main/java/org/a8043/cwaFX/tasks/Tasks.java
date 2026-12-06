@@ -17,7 +17,10 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * A class that manages the execution of tasks in a thread pool.
+ * Executes JavaFX tasks in an application-owned thread pool and tracks them on the FX thread.
+ * The application closes this service on {@link DestroyEvent}; callers creating a service
+ * manually are responsible for closing it. Observe {@link #getTasks()} on the FX thread
+ * and do not modify that list directly.
  */
 @Slf4j
 public class Tasks implements AutoCloseable {
@@ -38,8 +41,19 @@ public class Tasks implements AutoCloseable {
     }
 
     /**
-     * Executes a task in the thread pool and adds it to the list of tasks.
-     * @param task the task to execute
+     * Tracks a task on the FX thread, then submits it to the background thread pool.
+     * May be called on the FX thread or a background thread while JavaFX is running.
+     * Background callers wait for tracking to complete, but not for task execution.
+     * Submit each task only once. Existing success, failure and cancellation handlers
+     * are preserved; completion events remove the task from the list.
+     *
+     * <p>Execution failures are logged and reported by the task's failed state,
+     * {@link Task#getException()} and failure event, not thrown by this submission method.
+     *
+     * @param task a non-null, not previously submitted task
+     * @throws RejectedExecutionException if this service is closed or the executor rejects submission
+     * @throws IllegalStateException if JavaFX is unavailable
+     * @throws RuntimeException if waiting for the FX thread is interrupted; the interrupt flag is restored
      */
     public void executeTask(Task<?> task) {
         if (closed.get()) throw new RejectedExecutionException("The task manager is closed.");
@@ -74,6 +88,13 @@ public class Tasks implements AutoCloseable {
         }
     }
 
+    /**
+     * Stops accepting tasks and clears the tracked list. Repeated calls have no effect.
+     * With {@code cancelTasksOnShutdown=true} (the default), interrupts the executor and
+     * requests cancellation of tracked tasks. Otherwise, submitted tasks finish normally.
+     * Does not wait for executor termination; tasks must cooperate with cancellation,
+     * and running executor threads may keep the JVM alive until they finish.
+     */
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
@@ -105,7 +126,7 @@ public class Tasks implements AutoCloseable {
     }
 
     /**
-     * Creates a view that displays the list of tasks.
+     * Creates a view backed by the tracked task list. Call on the FX thread.
      * @return a TasksView that displays the list of tasks
      */
     public TasksView createView() {

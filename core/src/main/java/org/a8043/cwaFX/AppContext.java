@@ -234,10 +234,36 @@ public class AppContext {
     }
 
     /**
-     * Retrieves or creates one bean per resolved key. Failures are retained and propagated
-     * without retrying constructors. Before startup completes only the bootstrap thread
-     * and the current framework lifecycle may access provisionally registered instances.
-     * Waiting is interruptible and never blocks the JavaFX application thread.
+     * Retrieves a cached bean, or creates it through a compatible public constructor.
+     * A scanned singleton {@link Bean} uses its class's simple name as the key, regardless
+     * of {@code name}. Other beans are cached by type and normalized name; an empty name
+     * first selects an existing bean if it is the only registration of that type.
+     * Constructor arguments are ignored when an existing registration is found.
+     *
+     * <p>Matching supports primitive wrapper arguments and null reference arguments.
+     * Equally ranked constructors are rejected. Creation and lifecycle failures are
+     * retained and propagated without automatically retrying the constructor.
+     *
+     * <p>Background callers wait for construction and synchronous lifecycle callbacks.
+     * The JavaFX thread fails fast if waiting would be required. Before startup completes,
+     * the bootstrap thread and callbacks in the same framework lifecycle may access
+     * provisional instances; ordinary callers must wait for readiness.
+     *
+     * <p>The context retains named instances, including non-singletons. Scanned beans
+     * receive {@link org.a8043.cwaFX.annotations.bean.PreDestroy} callbacks on application
+     * shutdown; they must release their own resources. Arbitrary {@link AutoCloseable}
+     * beans are not automatically closed.
+     *
+     * @param clazz the registered type or concrete class to instantiate
+     * @param name the bean name, or an empty string for type-based resolution; never null
+     * @param args constructor arguments used only for creation; use {@code (Object) null}
+     *             for one null argument, whereas a null varargs array means no arguments
+     * @param <T> the requested bean type
+     * @return the cached or newly created bean
+     * @throws IllegalStateException if no unique public constructor matches, construction
+     *         fails (with the original cause), a required dependency is unresolved,
+     *         construction is circular, or waiting is interrupted or required on the FX thread
+     * @throws RuntimeException if a synchronous lifecycle callback fails
      */
     public <T> T getBean(Class<T> clazz, String name, Object... args) {
         Registration existing = locate(clazz, name, true);

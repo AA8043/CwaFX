@@ -136,4 +136,19 @@ Task<String> task = new Task<>() {
 tasks.executeTask(task);
 ```
 
-任务成功、失败或取消后会从 `tasks` 列表移除。需要展示任务列表时调用 `tasks.createView()`，返回可直接放入布局的 `TasksView`。
+`executeTask` 可在 FX 线程或后台线程调用，需要 JavaFX 已启动。从后台调用时，方法会同步等待任务加入 FX 线程上的列表，
+再提交到线程池；它不会等待任务执行完成。`Task.call()` 在线程池中执行，UI 更新应通过 `updateTitle`、`updateProgress`
+或 FX 线程回调进行。同一个 `Task` 只提交一次。
+
+任务成功、失败或取消后会在 FX 线程从 `tasks` 列表移除。已有的 `setOnSucceeded`、`setOnFailed`、`setOnCancelled`
+处理方法会保留；任务执行失败由 `Task` 的失败状态、`getException()` 和失败事件报告，并由任务服务记录日志，
+不会从先前已返回的 `executeTask` 抛出。服务已关闭或线程池拒绝提交时，`executeTask` 抛出 `RejectedExecutionException`；
+JavaFX 不可用或调用线程等待 FX 时被中断，也会向调用者抛出异常，中断标志保留。
+
+需要展示任务列表时，在 FX 线程调用 `tasks.createView()`，返回可直接放入布局的 `TasksView`。
+`getTasks()` 返回实际的可观察列表，供读取、监听和绑定使用；应用不要直接修改它，读取和监听应在 FX 线程进行。
+
+框架创建的 `Tasks` 由应用持有，收到 `DestroyEvent` 时自动调用 `close()`；手动创建的服务由调用者负责关闭。
+`close()` 可重复调用，关闭后不再接受提交并清空任务列表。默认 `cancelTasksOnShutdown = true`，关闭时中断线程池并取消
+跟踪中的任务；任务需要响应中断或检查 `isCancelled()` 才能及时停止。设为 `false` 时，已提交的任务继续执行，
+线程池完成后退出。`close()` 不等待线程池终止，继续运行的任务仍可能延迟 JVM 退出。

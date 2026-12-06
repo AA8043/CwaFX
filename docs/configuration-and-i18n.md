@@ -9,6 +9,10 @@
 | `defaultLanguage`    | 字符串 | JVM 默认语言 | 启动时使用的 `Locale`，例如 `zh-CN` |
 | `taskThreadPoolSize` | 整数   | `2`          | `Tasks` 固定线程池大小              |
 | `settingsBaseDir`    | 路径   | `.`          | 设置文件的基础目录，支持 `~`        |
+| `cancelTasksOnShutdown` | 布尔值 | `true` | 关闭任务服务时中断线程池并取消跟踪中的任务；`false` 时让已提交任务继续执行 |
+
+`defaultLanguage` 传给 `Locale.forLanguageTag`，必须使用 BCP 47 标签，如 `zh-CN`、`en-US`。
+不要填写 `zh_CN`；下划线格式用于资源文件名，不用于这个配置字段。
 
 ## 语言资源
 
@@ -59,4 +63,7 @@ private void save() {
 }
 ```
 
-快捷键在窗口创建时绑定到该窗口的 `Scene`。`setKey` 会把用户修改后的组合键写入工作目录的 `keyMappings.json`。
+窗口的 `Scene` 在处理按键时查询当前映射，因此 `add` 和 `setKey` 的修改对已创建的窗口也生效。
+这些方法先更新内存中的映射，收到应用销毁事件（`DestroyEvent`）时才保存到
+`settingsBaseDir/keyMappings.json`；只有 `settingsBaseDir` 为默认值 `.` 时，文件才位于工作目录。
+下次创建 `KeyMappings` 时读取该文件，注册同名快捷键时优先使用已保存的组合键。

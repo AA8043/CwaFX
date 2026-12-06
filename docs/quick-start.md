@@ -31,13 +31,15 @@ JavaFX 至少需要 `javafx-controls` 和 `javafx-fxml`。如果使用模块化�
 
 ```json
 {
-    "defaultLanguage": "zh_CN",
+    "defaultLanguage": "zh-CN",
     "taskThreadPoolSize": 4,
     "settingsBaseDir": "~/.my-javafx-app"
 }
 ```
 
-三个字段都有默认值：语言为 `en_US`，任务线程数为 `2`，设置目录为当前目录。`~` 会替换为当前用户目录。
+三个字段都有默认值：语言为 JVM 默认语言（`Locale.getDefault().toLanguageTag()`），任务线程数为 `2`，
+设置目录为当前目录。`~` 会替换为当前用户目录。`defaultLanguage` 使用 BCP 47 标签，如 `zh-CN` 或 `en-US`；
+语言资源文件名则使用下划线，如 `messages_zh_CN.properties`。
 
 ## 3. 启动框架
 

@@ -57,11 +57,14 @@ dependencies {
 
 ```json
 {
-    "defaultLanguage": "zh_CN",
+    "defaultLanguage": "zh-CN",
     "taskThreadPoolSize": 2,
     "settingsBaseDir": "~/.my-javafx-app"
 }
 ```
+
+`defaultLanguage` 使用 BCP 47 语言标签（如 `zh-CN`、`en-US`）；语言资源文件仍使用下划线命名（如
+`messages_zh_CN.properties`）。省略该字段时使用 JVM 默认语言。
 
 准备一个位于业务包根部的启动类：
 
