@@ -6,12 +6,27 @@ import lombok.Value;
 
 import java.lang.reflect.Field;
 
+/**
+ * Pairs a reflective field with its target instance for deferred injection.
+ * Equality compares both objects by identity, including the {@link Field} object.
+ */
 @Value
 @Getter
 public class FieldAccessor {
+    /**
+     * Reflective field to write.
+     */
     Field field;
+    /**
+     * Target instance; may be {@code null} for a static field.
+     */
     Object object;
 
+    /**
+     * Enables reflective access and assigns the field. Reflection failures propagate to the caller.
+     *
+     * @param value the value to assign, compatible with the field type
+     */
     @SneakyThrows
     public void set(Object value) {
         field.setAccessible(true);

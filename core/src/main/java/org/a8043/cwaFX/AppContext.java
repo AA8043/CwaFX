@@ -26,9 +26,18 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Getter
 public class AppContext {
+    /**
+     * Application owning this context.
+     */
     private final CwaFX cwaFX;
+    /**
+     * Application argument array supplied at construction.
+     */
     private final String[] args;
 
+    /**
+     * Scanned annotation metadata and reflective member lookup.
+     */
     private final Classes classes = new Classes();
     @Getter(AccessLevel.NONE)
     private final Map<BeanKey, Registration> registrations = new LinkedHashMap<>();
@@ -39,9 +48,15 @@ public class AppContext {
     private static final ThreadLocal<Lifecycle> CURRENT = new ThreadLocal<>();
     @Getter(AccessLevel.NONE)
     private Lifecycle activeLifecycle;
+    /**
+     * Mutable window map available to framework integrations.
+     */
     private final Map<String, Window> windows = new HashMap<>();
     private final Map<FieldAccessor, PendingDependency> injectionFailures = new LinkedHashMap<>();
     private final Set<Object> initializedBeans = Collections.newSetFromMap(new IdentityHashMap<>());
+    /**
+     * Whether the startup readiness gate has opened.
+     */
     private volatile boolean initializationComplete;
 
     private static final class Registration {
@@ -59,7 +74,15 @@ public class AppContext {
         final List<Registration> changed = new ArrayList<>();
     }
 
-    /** Carries a synchronous framework callback's lifecycle across a thread handoff. */
+    /**
+     * Captures the current framework lifecycle for a synchronous callback on another thread.
+     * The wrapper restores the receiving thread's prior lifecycle after each invocation.
+     * Use only for synchronous framework dispatch, not for detached or concurrent work.
+     *
+     * @param <T> the callback result type
+     * @param callback the callback to wrap
+     * @return a callback carrying the captured lifecycle
+     */
     public static <T> Supplier<T> carryLifecycle(Supplier<T> callback) {
         Lifecycle captured = CURRENT.get();
         return () -> {
@@ -179,16 +202,31 @@ public class AppContext {
         synchronized (lifecycleMonitor) { return List.copyOf(registrations.values()); }
     }
 
+    /**
+     * Returns a read-only snapshot of registrations, applying the container readiness rules.
+     *
+     * @return a snapshot keyed by registration type and normalized name
+     */
     public Map<BeanKey, Object> getBeans() {
         Map<BeanKey, Object> result = new LinkedHashMap<>();
         snapshot().forEach(registration -> result.put(registration.key, read(registration)));
         return Collections.unmodifiableMap(result);
     }
 
+    /**
+     * Returns a read-only snapshot of unresolved required field injections.
+     *
+     * @return pending fields and their resolution rules
+     */
     public synchronized Map<FieldAccessor, PendingDependency> getInjectionFailures() {
         return Collections.unmodifiableMap(new LinkedHashMap<>(injectionFailures));
     }
 
+    /**
+     * Returns registered, visible instances marked initialized, comparing instances by identity.
+     *
+     * @return a read-only identity-set snapshot
+     */
     public Set<Object> getInitializedBeans() {
         Collection<Object> visible = getBeans().values();
         synchronized (this) {
@@ -198,7 +236,16 @@ public class AppContext {
         }
     }
 
-    /** Returns a matching bean or null if absent/ambiguous; waits if it is not yet ready. */
+    /**
+     * Finds a registration without creating it. An empty name requires exactly one registration
+     * of the declared type; a scanned singleton resolves by its class name. Named lookup is
+     * case-insensitive after camel-case normalization. Applies the same readiness rules as {@link #getBean}.
+     *
+     * @param <T> the requested type
+     * @param clazz the exact registration type
+     * @param name the lookup name, or an empty string for unique-type resolution; never null
+     * @return the matching bean, or {@code null} if missing or ambiguous
+     */
     public <T> T findBean(Class<T> clazz, String name) {
         return (T) read(locate(clazz, name, false));
     }
@@ -223,6 +270,15 @@ public class AppContext {
         return locateExact(clazz, keyName);
     }
 
+    /**
+     * Finds a bean by declared type and explicit name without singleton-name fallback or creation.
+     * Name comparison is case-insensitive after camel-case normalization. Readiness rules still apply.
+     *
+     * @param <T> the requested type
+     * @param clazz the exact registration type
+     * @param name the explicit name; null and empty names do not match
+     * @return the matching bean, or {@code null} if absent
+     */
     public <T> T findBeanExact(Class<T> clazz, String name) {
         if (name == null || name.isEmpty()) return null;
         return (T) read(locateExact(clazz, name));
@@ -298,12 +354,27 @@ public class AppContext {
         return (T) read(result);
     }
 
-    /** Creates a controller instance owned by a page navigation entry. */
+    /**
+     * Constructs an isolated page controller through its public no-argument constructor.
+     * Does not register, inject or initialize it; the page factory owns those steps and its destruction.
+     *
+     * @param <T> the controller type
+     * @param clazz the concrete controller class
+     * @return a new, unregistered controller
+     * @throws IllegalStateException if no suitable public constructor exists or construction fails
+     */
     public <T> T createPageBean(Class<T> clazz) {
         BeanKey key = new BeanKey(clazz, "page-" + UUID.randomUUID());
         return (T) instantiate(clazz, new Object[0], key);
     }
 
+    /**
+     * Returns beans whose concrete runtime class exactly matches the supplied class.
+     * Waits for matching registrations to become ready under the usual container rules.
+     *
+     * @param clazz the concrete class to match
+     * @return a new list of matching instances
+     */
     public List<Object> getBeans(Class<?> clazz) {
         return snapshot().stream()
             .filter(entry -> entry.bean == null ? entry.key.getClazz() == clazz : entry.bean.getClass() == clazz)
@@ -312,8 +383,11 @@ public class AppContext {
     }
 
     /**
-     * Returns beans registered under the supplied type, including interface and
-     * superclass registrations whose concrete instance has a different class.
+     * Returns beans registered under the exact supplied type, including interface and
+     * superclass registrations whose concrete instance has a different class. Applies readiness rules.
+     *
+     * @param clazz the declared registration type
+     * @return an unmodifiable list of matching instances
      */
     public List<Object> getBeansByKeyClass(Class<?> clazz) {
         return snapshot().stream()
@@ -322,7 +396,15 @@ public class AppContext {
             .toList();
     }
 
-    /** Registers an instance through the lifecycle, retaining the old entry if replacement fails. */
+    /**
+     * Registers an instance through the container lifecycle, notifying annotation handlers and listeners.
+     * A successful replacement becomes visible after callbacks finish; a failed replacement retains the old entry.
+     * The replaced instance is not automatically destroyed.
+     *
+     * @param key the non-null registration key
+     * @param bean the non-null instance
+     * @throws RuntimeException if registration callbacks fail or lifecycle coordination fails
+     */
     public void addBean(BeanKey key, Object bean) {
         Objects.requireNonNull(key, "Bean key must not be null.");
         Objects.requireNonNull(bean, "Bean must not be null.");
@@ -343,6 +425,9 @@ public class AppContext {
      * Removes a registration only if it still refers to {@code expectedBean} by identity.
      * Does not invoke destruction callbacks or clear references injected into other beans.
      * Lifecycle coordination follows the same thread rules as {@link #addBean}.
+     *
+     * @param key the non-null registration key
+     * @param expectedBean the non-null instance expected at that key
      * @return whether the matching registration was removed
      */
     public boolean removeBean(BeanKey key, Object expectedBean) {
@@ -410,12 +495,24 @@ public class AppContext {
         }
     }
 
+    /**
+     * Checks that no unresolved required injection is recorded for the instance.
+     *
+     * @param bean the instance to check
+     * @throws IllegalStateException if a required field injection remains unresolved
+     */
     public synchronized void assertBeanInjected(Object bean) {
         if (injectionFailures.keySet().stream().anyMatch(accessor -> accessor.getObject() == bean)) {
             throw new IllegalStateException("Unresolved required @Autowired dependencies for " + bean.getClass().getName());
         }
     }
 
+    /**
+     * Marks an instance as initialized by identity without invoking callbacks.
+     *
+     * @param bean the instance to mark
+     * @return {@code true} if it was not previously marked
+     */
     public synchronized boolean markBeanInitialized(Object bean) {
         return initializedBeans.add(bean);
     }
@@ -424,7 +521,13 @@ public class AppContext {
         return !initializedBeans.contains(bean);
     }
 
-    /** Runs initialization once per instance within the current framework lifecycle. */
+    /**
+     * Runs directly declared {@link Initialize} callbacks at most once per instance
+     * within a serialized framework lifecycle. Marks the instance before invoking callbacks.
+     *
+     * @param bean the instance to initialize
+     * @throws RuntimeException if a callback or lifecycle coordination fails
+     */
     public void initializeBean(Object bean) {
         lifecycle(() -> {
             if (markBeanInitialized(bean)) {
@@ -435,15 +538,33 @@ public class AppContext {
         });
     }
 
+    /**
+     * Records a field awaiting a required dependency.
+     *
+     * @param accessor the field and target instance
+     * @param name the dependency name
+     * @param explicitName whether the annotation supplied the name
+     * @param typeFallback whether unique-type lookup is allowed
+     */
     public synchronized void recordInjectionFailure(FieldAccessor accessor, String name, boolean explicitName,
                                                     boolean typeFallback) {
         injectionFailures.put(accessor, new PendingDependency(name, explicitName, typeFallback));
     }
 
+    /**
+     * Removes a pending dependency after successful injection.
+     *
+     * @param accessor the field and target instance
+     */
     public synchronized void clearInjectionFailure(FieldAccessor accessor) {
         injectionFailures.remove(accessor);
     }
 
+    /**
+     * Copies pending dependencies for framework injection retries.
+     *
+     * @return a mutable snapshot; edits do not affect this context
+     */
     public synchronized Map<FieldAccessor, PendingDependency> pendingInjections() {
         return new LinkedHashMap<>(injectionFailures);
     }
@@ -550,6 +671,13 @@ public class AppContext {
         return Arrays.stream(args).map(arg -> arg == null ? "null" : arg.getClass().getTypeName()).toList();
     }
 
+    /**
+     * Resolution information for a field whose required dependency is not yet available.
+     *
+     * @param name the dependency name
+     * @param explicitName whether the annotation supplied the name
+     * @param typeFallback whether unique-type lookup is allowed
+     */
     public record PendingDependency(String name, boolean explicitName, boolean typeFallback) {
     }
 }

@@ -6,10 +6,17 @@ import lombok.extern.slf4j.Slf4j;
 import java.text.MessageFormat;
 import java.util.*;
 
+/**
+ * Resolves localized messages from application and framework resource bundles.
+ * Application keys override framework keys; bundles are initialized during JavaFX startup.
+ */
 @Slf4j
 public class I18n {
     private static ResourceBundle appBundle;
     private static ResourceBundle frameworkBundle;
+    /**
+     * Combined application and framework bundle for FXML loaders; use after application startup.
+     */
     @Getter
     private static final ResourceBundle bundle = new ResourceBundle() {
         @Override
@@ -32,6 +39,14 @@ public class I18n {
         frameworkBundle = loadFrameworkBundle(locale);
     }
 
+    /**
+     * Resolves a message and formats it using {@link MessageFormat}.
+     * A missing key is logged and used as the message pattern itself.
+     *
+     * @param key the resource key
+     * @param args values substituted into the message pattern
+     * @return the formatted message
+     */
     public static String get(String key, String... args) {
         String str;
         try {

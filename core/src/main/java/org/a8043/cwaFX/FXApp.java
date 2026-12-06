@@ -8,10 +8,17 @@ import org.a8043.cwaFX.events.DestroyEvent;
 
 import java.util.Locale;
 
+/**
+ * JavaFX lifecycle adapter launched by {@link CwaFX}.
+ * Initializes language resources and dispatches application destruction when JavaFX stops.
+ */
 public class FXApp extends Application {
     @Getter(AccessLevel.PACKAGE)
     private static FXApp instance;
 
+    /**
+     * Creates the JavaFX lifecycle adapter used by the JavaFX launcher.
+     */
     public FXApp() {
         instance = this;
     }

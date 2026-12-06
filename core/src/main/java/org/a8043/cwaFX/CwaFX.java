@@ -34,6 +34,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
+/**
+ * Bootstraps the JavaFX application, scans components and dispatches framework lifecycle events.
+ * Use {@link #start(Class, String[])} to launch an application; construction alone does not start JavaFX.
+ */
 @Slf4j
 public class CwaFX {
     private static final List<AnnotationHandler<?>> ANNOTATION_HANDLERS = new ArrayList<>();
@@ -43,17 +47,37 @@ public class CwaFX {
         annotationHandlers.forEach(ANNOTATION_HANDLERS::add);
     }
 
+    /**
+     * Application created by {@link #start(Class, String[])}; {@code null} before launch.
+     */
     @Getter
     private static CwaFX instance;
 
+    /**
+     * Loads configuration, launches JavaFX and initializes scanned components.
+     * JavaFX application launch is supported only once per JVM.
+     *
+     * @param clazz entry class defining the scan package and resource class loader
+     * @param args application arguments
+     * @throws IllegalStateException if configuration loading, JavaFX startup or component initialization fails
+     */
     public static void start(Class<?> clazz, String[] args) {
         (instance = new CwaFX(clazz, args)).startApp();
     }
 
+    /**
+     * Application entry class whose package and subpackages are scanned.
+     */
     @Getter
     private final Class<?> clazz;
+    /**
+     * Container and shared state for this application.
+     */
     @Getter
     private final AppContext context;
+    /**
+     * Configuration populated from {@code /app.json} during startup.
+     */
     @Getter
     private final AppConfig config = new AppConfig();
     @Getter(AccessLevel.PACKAGE)
@@ -65,6 +89,13 @@ public class CwaFX {
     private final Set<String> corruptionEvents = new HashSet<>();
     private boolean startupEventsDispatched;
 
+    /**
+     * Creates an unstarted application and installs it in {@link CwaPlatform}.
+     * The static {@link #getInstance()} is assigned only by {@link #start(Class, String[])}.
+     *
+     * @param clazz the application entry class
+     * @param args the application arguments
+     */
     public CwaFX(Class<?> clazz, String[] args) {
         this.clazz = clazz;
         context = new AppContext(this, args);
@@ -158,6 +189,14 @@ public class CwaFX {
         }
     }
 
+    /**
+     * Synchronously dispatches a framework event within a serialized container lifecycle.
+     * Handlers run in unspecified order. Ordinary events stop on failure; destruction attempts all handlers
+     * and then reports collected failures. The container thread and readiness rules apply.
+     *
+     * @param event the framework event
+     * @throws RuntimeException if dispatch fails or a callback throws
+     */
     public void notifyEvent(Event event) {
         context.lifecycle(() -> {
             try {
@@ -236,6 +275,12 @@ public class CwaFX {
         fxStopped.complete(null);
     }
 
+    /**
+     * Queues a user event until startup completes, then dispatches it synchronously.
+     * Configuration corruption reports are delivered at most once per normalized absolute file path.
+     *
+     * @param event the user event
+     */
     public synchronized void publishUserEvent(org.a8043.cwaFX.userEvent.Event event) {
         if (event instanceof ConfigurationCorruptedEvent corrupted) {
             String path = corrupted.getFile().toPath().toAbsolutePath().normalize().toString();
@@ -255,6 +300,12 @@ public class CwaFX {
         events.forEach(event -> notifyEvent(new UserEventWrapper(event)));
     }
 
+    /**
+     * Registers a listener for subsequent framework events. Listeners run synchronously
+     * after annotation handlers and are retained for the application lifetime.
+     *
+     * @param onEvent the event listener
+     */
     public void addOnEvent(Consumer<Event> onEvent) {
         onEventList.add(onEvent);
     }

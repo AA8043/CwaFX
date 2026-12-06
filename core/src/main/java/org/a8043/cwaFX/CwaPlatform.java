@@ -32,37 +32,39 @@ public class CwaPlatform {
     }
 
     /**
-     * Get a bean from the application context.<br>
-     * If the bean does not exist, it will be created with the provided arguments.
+     * Requests a bean using a fresh random name on each call. Scanned singleton beans
+     * ignore that name; other types can produce a new retained instance on every call.
+     * Uses the construction, readiness and failure rules of {@link AppContext#getBean}.
      *
-     * @param clazz the class of the bean to retrieve or create
-     * @param args  the arguments to pass to the bean's constructor if it needs to be created
-     * @param <T>   the type of the bean
-     * @return the bean instance
+     * @param clazz the registration type or concrete class
+     * @param args constructor arguments used only when creating an instance
+     * @param <T> the requested type
+     * @return the cached singleton or the newly named instance
      */
     public static <T> T getBean(Class<T> clazz, Object... args) {
         return getBean(UUID.randomUUID().toString(), clazz, args);
     }
 
     /**
-     * Get a bean from the application context.<br>
-     * If the bean does not exist, it will be created with the provided arguments.
+     * Retrieves or creates a bean in the active application context.
+     * Uses the naming, construction, readiness and failure rules of {@link AppContext#getBean}.
      *
-     * @param name  the name of the bean to retrieve or create
-     * @param clazz the class of the bean to retrieve or create
-     * @param args  the arguments to pass to the bean's constructor if it needs to be created
-     * @param <T>   the type of the bean
-     * @return the bean instance
+     * @param name the bean name, or an empty string for unique-type resolution
+     * @param clazz the registration type or concrete class
+     * @param args constructor arguments used only on creation
+     * @param <T> the requested type
+     * @return the cached or newly created bean
      */
     public static <T> T getBean(String name, Class<T> clazz, Object... args) {
         return context.getBean(clazz, name, args);
     }
 
     /**
-     * Run a task on the JavaFX Application Thread.<br>
-     * If the current thread is the JavaFX Application Thread, the task will be executed immediately.
+     * Runs immediately on the FX thread, otherwise queues the task and returns without waiting.
+     * Exceptions from queued work are handled by the FX thread; they do not propagate to the submitting caller.
      *
-     * @param task the task to run on the JavaFX Application Thread
+     * @param task the task to run
+     * @throws IllegalStateException if called off the FX thread while JavaFX is unavailable
      */
     public static void runOnFxThread(Runnable task) {
         if (!fxAvailable && !Platform.isFxApplicationThread()) {
@@ -76,13 +78,15 @@ public class CwaPlatform {
     }
 
     /**
-     * Run a task on the JavaFX Application Thread and return the result.<br>
-     * This method blocks until the task is completed.<br>
-     * If the current thread is the JavaFX Application Thread, the task will be executed immediately.
+     * Runs a callback on the FX thread and waits for its result. Runs immediately when already on FX.
+     * Preserves the current synchronous framework lifecycle. Runtime exceptions and errors propagate
+     * to the caller; interruption restores the interrupt flag and throws a runtime exception.
      *
-     * @param task the task to run on the JavaFX Application Thread
-     * @param <R>  the type of the result
-     * @return the result of the task
+     * @param task the callback to run
+     * @param <R> the result type
+     * @return the callback result
+     * @throws IllegalStateException if JavaFX is unavailable or stops before queued work finishes
+     * @throws RuntimeException if the callback fails or waiting is interrupted
      */
     public static <R> R runOnFxThread(Supplier<R> task) {
         if (Platform.isFxApplicationThread()) {
@@ -122,7 +126,8 @@ public class CwaPlatform {
     }
 
     /**
-     * Exit the application.
+     * Requests JavaFX shutdown, which triggers framework destruction callbacks.
+     * This method does not wait for shutdown to complete.
      */
     public static void exit() {
         Platform.exit();

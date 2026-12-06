@@ -10,14 +10,35 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+/**
+ * Reflection helpers used by framework lifecycle and event callbacks.
+ */
 @Slf4j
 public class Util {
+    /**
+     * Finds directly declared methods carrying the specified annotation.
+     *
+     * @param clazz the class to inspect
+     * @param annotation the annotation class
+     * @return the matching methods; inherited methods are excluded
+     */
     public static List<Method> getMethods(Class<?> clazz, Class<? extends Annotation> annotation) {
         return Stream.of(clazz.getDeclaredMethods())
             .filter(method -> method.isAnnotationPresent(annotation))
             .collect(Collectors.toList());
     }
 
+    /**
+     * Invokes a method with reflective access enabled. {@link OnFXThread} methods run
+     * synchronously on the FX thread; the caller waits and retains its framework lifecycle context.
+     * Runtime exceptions and errors from the method propagate unchanged; checked exceptions are wrapped.
+     *
+     * @param method the method to invoke
+     * @param object the target instance, or {@code null} for a static method
+     * @param args the invocation arguments
+     * @throws IllegalStateException if reflective invocation fails or the method throws a checked exception
+     * @throws RuntimeException if the callback fails or synchronous FX dispatch fails
+     */
     public static void invokeMethod(Method method, Object object, Object... args) {
         method.setAccessible(true);
         Runnable invocation = () -> invoke(method, object, args);

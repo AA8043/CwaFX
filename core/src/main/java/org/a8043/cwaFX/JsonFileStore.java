@@ -14,8 +14,20 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 
+/**
+ * Reads UTF-8 JSON configuration, reports corruption and replaces configuration files safely.
+ */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JsonFileStore {
+    /**
+     * Reads a JSON object. Missing files return an empty object. Read or parse failures
+     * are reported through the application, then also return an empty object.
+     *
+     * @param file the configuration file
+     * @param cwaFX the application receiving corruption reports
+     * @param configurationType the type identified in a corruption report
+     * @return the loaded object or an empty object
+     */
     public static JSONObject read(File file, CwaFX cwaFX, Class<?> configurationType) {
         if (!file.isFile()) return new JSONObject();
         try {
@@ -26,6 +38,15 @@ public final class JsonFileStore {
         }
     }
 
+    /**
+     * Reports a configuration failure and, if enabled, attempts a timestamped sibling backup.
+     * Backup I/O failures are attached to the original failure as suppressed exceptions.
+     *
+     * @param file the affected file
+     * @param cwaFX the application receiving the report
+     * @param configurationType the configured type
+     * @param failure the underlying failure
+     */
     public static void reportCorruption(File file, CwaFX cwaFX, Class<?> configurationType, Throwable failure) {
         boolean backupCreated = false;
         if (cwaFX.getConfig().isBackupCorruptSettings()) {
@@ -41,6 +62,14 @@ public final class JsonFileStore {
         cwaFX.publishUserEvent(new ConfigurationCorruptedEvent(file, configurationType, failure, backupCreated));
     }
 
+    /**
+     * Writes UTF-8 contents to a temporary sibling, then replaces the target.
+     * Creates parent directories and uses an atomic move where supported, falling back to a regular replacement.
+     *
+     * @param file the target file
+     * @param contents the serialized JSON text
+     * @throws IllegalStateException if creating, writing, replacing or cleaning up the temporary file fails
+     */
     public static void write(File file, String contents) {
         Path target = file.toPath();
         Path parent = target.toAbsolutePath().getParent();
