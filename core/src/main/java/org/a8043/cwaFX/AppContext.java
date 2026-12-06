@@ -1,18 +1,27 @@
 package org.a8043.cwaFX;
 
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.a8043.cwaFX.annotations.bean.Bean;
+import org.a8043.cwaFX.annotations.bean.Initialize;
 import org.a8043.cwaFX.events.NewBeanEvent;
 import org.a8043.cwaFX.window.Window;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+/**
+ * Coordinates bean creation and publishes instances after lifecycle callbacks complete.
+ * Ordinary background readers wait for readiness; the FX thread fails fast rather than
+ * waiting for another lifecycle. Framework callbacks in the same lifecycle may reenter.
+ */
 @Slf4j
 @RequiredArgsConstructor
 @Getter
@@ -21,58 +30,218 @@ public class AppContext {
     private final String[] args;
 
     private final Classes classes = new Classes();
-    private final Map<BeanKey, Object> beans = new ConcurrentHashMap<>();
+    @Getter(AccessLevel.NONE)
+    private final Map<BeanKey, Registration> registrations = new LinkedHashMap<>();
+    @Getter(AccessLevel.NONE)
+    private final Object lifecycleMonitor = new Object();
+    @Getter(AccessLevel.NONE)
+    private final Thread bootstrapThread = Thread.currentThread();
+    private static final ThreadLocal<Lifecycle> CURRENT = new ThreadLocal<>();
+    @Getter(AccessLevel.NONE)
+    private Lifecycle activeLifecycle;
     private final Map<String, Window> windows = new HashMap<>();
     private final Map<FieldAccessor, PendingDependency> injectionFailures = new LinkedHashMap<>();
     private final Set<Object> initializedBeans = Collections.newSetFromMap(new IdentityHashMap<>());
     private volatile boolean initializationComplete;
 
+    private static final class Registration {
+        final BeanKey key;
+        final CompletableFuture<Object> ready = new CompletableFuture<>();
+        volatile Object bean;
+        Registration previous;
+
+        Registration(BeanKey key) { this.key = key; }
+    }
+
+    private static final class Lifecycle {
+        final CompletableFuture<Void> finished = new CompletableFuture<>();
+        final List<Registration> changed = new ArrayList<>();
+    }
+
+    /** Carries a synchronous framework callback's lifecycle across a thread handoff. */
+    public static <T> Supplier<T> carryLifecycle(Supplier<T> callback) {
+        Lifecycle captured = CURRENT.get();
+        return () -> {
+            Lifecycle previous = CURRENT.get();
+            if (captured != null) CURRENT.set(captured);
+            try { return callback.get(); }
+            finally {
+                if (previous == null) CURRENT.remove();
+                else CURRENT.set(previous);
+            }
+        };
+    }
+
+    private boolean ownsLifecycle() {
+        return activeLifecycle != null && CURRENT.get() == activeLifecycle;
+    }
+
+    /** Serializes lifecycle changes without holding a monitor while invoking user code. */
+    <T> T lifecycle(Supplier<T> action) {
+        boolean nested;
+        synchronized (lifecycleMonitor) {
+            nested = ownsLifecycle();
+        }
+        return nested ? action.get() : beginLifecycle(action);
+    }
+
+    private <T> T beginLifecycle(Supplier<T> action) {
+        Lifecycle transaction;
+        for (;;) {
+            CompletableFuture<Void> pending;
+            synchronized (lifecycleMonitor) {
+                if (activeLifecycle == null) {
+                    transaction = new Lifecycle();
+                    activeLifecycle = transaction;
+                    break;
+                }
+                pending = activeLifecycle.finished;
+            }
+            await(pending, "another container lifecycle");
+        }
+        Lifecycle previous = CURRENT.get();
+        CURRENT.set(transaction);
+        Throwable failure = null;
+        try { return action.get(); }
+        catch (RuntimeException | Error exception) {
+            failure = exception;
+            throw exception;
+        } finally {
+            synchronized (lifecycleMonitor) {
+                for (Registration registration : transaction.changed.reversed()) {
+                    if (failure != null) {
+                        registration.ready.completeExceptionally(failure);
+                        if (registration.previous != null) registrations.put(registration.key, registration.previous);
+                        discardFailedBean(registration.bean);
+                    } else if (registration.ready.isCompletedExceptionally()) {
+                        if (registration.previous != null) registrations.put(registration.key, registration.previous);
+                    } else if (!deferred(registration)) {
+                        registration.ready.complete(registration.bean);
+                        for (Registration replaced = registration.previous;
+                             replaced != null && !replaced.ready.isDone(); replaced = replaced.previous) {
+                            replaced.ready.complete(registration.bean);
+                        }
+                        registration.previous = null;
+                    }
+                }
+                activeLifecycle = null;
+                transaction.finished.complete(null);
+            }
+            if (previous == null) CURRENT.remove();
+            else CURRENT.set(previous);
+        }
+    }
+
+    private boolean deferred(Registration registration) {
+        return !initializationComplete && registration.bean != null
+            && classes.getAnnotation(registration.bean.getClass(), Bean.class) != null;
+    }
+
+    private synchronized void discardFailedBean(Object bean) {
+        initializedBeans.remove(bean);
+        injectionFailures.keySet().removeIf(accessor -> accessor.getObject() == bean);
+    }
+
+    private static <T> T await(CompletableFuture<T> future, String description) {
+        if (!future.isDone() && javafx.application.Platform.isFxApplicationThread()) {
+            throw new IllegalStateException("JavaFX thread cannot wait for " + description);
+        }
+        try { return future.get(); }
+        catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted waiting for " + description, exception);
+        } catch (ExecutionException exception) {
+            Throwable cause = exception.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            if (cause instanceof Error error) throw error;
+            throw new IllegalStateException("Unable to obtain " + description, cause);
+        }
+    }
+
+    private Object read(Registration registration) {
+        if (registration == null) return null;
+        synchronized (lifecycleMonitor) {
+            if (!registration.ready.isDone() && (ownsLifecycle()
+                || (activeLifecycle == null && !initializationComplete
+                    && Thread.currentThread() == bootstrapThread))) {
+                if (registration.bean == null) {
+                    throw new IllegalStateException("Circular bean construction: " + registration.key);
+                }
+                return registration.bean;
+            }
+        }
+        return await(registration.ready, registration.key.toString());
+    }
+
+    private List<Registration> snapshot() {
+        synchronized (lifecycleMonitor) { return List.copyOf(registrations.values()); }
+    }
+
+    public Map<BeanKey, Object> getBeans() {
+        Map<BeanKey, Object> result = new LinkedHashMap<>();
+        snapshot().forEach(registration -> result.put(registration.key, read(registration)));
+        return Collections.unmodifiableMap(result);
+    }
+
+    public synchronized Map<FieldAccessor, PendingDependency> getInjectionFailures() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(injectionFailures));
+    }
+
+    public Set<Object> getInitializedBeans() {
+        Collection<Object> visible = getBeans().values();
+        synchronized (this) {
+            Set<Object> result = Collections.newSetFromMap(new IdentityHashMap<>());
+            visible.stream().filter(initializedBeans::contains).forEach(result::add);
+            return Collections.unmodifiableSet(result);
+        }
+    }
+
+    /** Returns a matching bean or null if absent/ambiguous; waits if it is not yet ready. */
     public <T> T findBean(Class<T> clazz, String name) {
+        return (T) read(locate(clazz, name, false));
+    }
+
+    private Registration locate(Class<?> clazz, String name, boolean creating) {
         if (name.isEmpty()) {
-            List<Object> beansOfType = beans.entrySet().stream()
-                .filter(entry -> entry.getKey().getClazz().equals(clazz))
-                .map(Map.Entry::getValue)
-                .toList();
-            return beansOfType.size() == 1 ? (T) beansOfType.getFirst() : null;
+            List<Registration> matches = snapshot().stream()
+                .filter(entry -> entry.key.getClazz().equals(clazz)).toList();
+            if (matches.size() == 1) return matches.getFirst();
+            if (!creating) return null;
         }
 
         Bean annotation = classes.getAnnotation(clazz, Bean.class);
-        String keyName = annotation != null && annotation.single()
+        String keyName = (annotation != null && annotation.single())
+            || (creating && annotation == null && name.isEmpty())
             ? clazz.getSimpleName()
             : name;
-        Object bean = beans.get(new BeanKey(clazz, keyName));
-        if (bean != null) {
-            return (T) bean;
+        if (creating) {
+            BeanKey key = new BeanKey(clazz, keyName);
+            return snapshot().stream().filter(entry -> entry.key.equals(key)).findFirst().orElse(null);
         }
-        return (T) beans.entrySet().stream()
-            .filter(entry -> entry.getKey().getClazz().equals(clazz))
-            .filter(entry -> entry.getKey().getName().equalsIgnoreCase(keyName))
-            .map(Map.Entry::getValue)
-            .findFirst()
-            .orElse(null);
+        return locateExact(clazz, keyName);
     }
 
     public <T> T findBeanExact(Class<T> clazz, String name) {
         if (name == null || name.isEmpty()) return null;
-        return (T) beans.entrySet().stream()
-            .filter(entry -> entry.getKey().getClazz().equals(clazz))
-            .filter(entry -> entry.getKey().getName().equalsIgnoreCase(new BeanKey(clazz, name).getName()))
-            .map(Map.Entry::getValue)
-            .findFirst()
-            .orElse(null);
+        return (T) read(locateExact(clazz, name));
     }
 
-    public <T> T getBean(Class<T> clazz, String name, Object... args) {
-        if (name.isEmpty()) {
-            List<Object> beansOfType = beans.entrySet().stream()
-                .filter(entry -> entry.getKey().getClazz().equals(clazz))
-                .map(Map.Entry::getValue)
-                .toList();
-            if (beansOfType.size() == 1) {
-                return (T) beansOfType.getFirst();
-            }
-        }
+    private Registration locateExact(Class<?> clazz, String name) {
+        return snapshot().stream()
+            .filter(entry -> entry.key.getClazz().equals(clazz))
+            .filter(entry -> entry.key.getName().equalsIgnoreCase(new BeanKey(clazz, name).getName()))
+            .findFirst().orElse(null);
+    }
 
+    /**
+     * Retrieves or creates one bean per resolved key. Failures are retained and propagated
+     * without retrying constructors. Before startup completes only the bootstrap thread
+     * and the current framework lifecycle may access provisionally registered instances.
+     * Waiting is interruptible and never blocks the JavaFX application thread.
+     */
+    public <T> T getBean(Class<T> clazz, String name, Object... args) {
+        Registration existing = locate(clazz, name, true);
+        if (existing != null) return (T) read(existing);
         Bean annotation = classes.getAnnotation(clazz, Bean.class);
         String keyName;
         if (annotation == null && name.isEmpty()) {
@@ -84,20 +253,21 @@ public class AppContext {
         }
 
         BeanKey key = new BeanKey(clazz, keyName);
-        Object existing = beans.get(key);
-        if (existing != null) {
-            return (T) existing;
-        }
-
-        Object created = instantiate(clazz, args, key);
-
-        Object bean = beans.putIfAbsent(key, created);
-        if (bean != null) {
-            return (T) bean;
-        }
-
-        cwaFX.notifyEvent(new NewBeanEvent(key, created));
-        return (T) created;
+        Registration result = lifecycle(() -> {
+            Registration found = locate(clazz, name, true);
+            if (found != null) return found;
+            Registration registration = reserve(key);
+            try {
+                registration.bean = instantiate(clazz, args, key);
+                cwaFX.notifyEvent(new NewBeanEvent(key, registration.bean));
+                return registration;
+            } catch (RuntimeException | Error failure) {
+                registration.ready.completeExceptionally(failure);
+                discardFailedBean(registration.bean);
+                throw failure;
+            }
+        });
+        return (T) read(result);
     }
 
     /** Creates a controller instance owned by a page navigation entry. */
@@ -107,8 +277,9 @@ public class AppContext {
     }
 
     public List<Object> getBeans(Class<?> clazz) {
-        return beans.values().stream()
-            .filter(obj -> obj.getClass() == clazz)
+        return snapshot().stream()
+            .filter(entry -> entry.bean == null ? entry.key.getClazz() == clazz : entry.bean.getClass() == clazz)
+            .map(this::read)
             .collect(Collectors.toList());
     }
 
@@ -117,25 +288,94 @@ public class AppContext {
      * superclass registrations whose concrete instance has a different class.
      */
     public List<Object> getBeansByKeyClass(Class<?> clazz) {
-        return beans.entrySet().stream()
-            .filter(entry -> entry.getKey().getClazz().equals(clazz))
-            .map(Map.Entry::getValue)
+        return snapshot().stream()
+            .filter(entry -> entry.key.getClazz().equals(clazz))
+            .map(this::read)
             .toList();
     }
 
+    /** Registers an instance through the lifecycle, retaining the old entry if replacement fails. */
     public void addBean(BeanKey key, Object bean) {
         Objects.requireNonNull(key, "Bean key must not be null.");
         Objects.requireNonNull(bean, "Bean must not be null.");
-        beans.put(key, bean);
-        cwaFX.notifyEvent(new NewBeanEvent(key, bean));
+        lifecycle(() -> {
+            Registration registration = reserve(key);
+            registration.bean = bean;
+            try { cwaFX.notifyEvent(new NewBeanEvent(key, bean)); }
+            catch (RuntimeException | Error failure) {
+                registration.ready.completeExceptionally(failure);
+                discardFailedBean(bean);
+                throw failure;
+            }
+            return null;
+        });
+    }
+
+    private Registration reserve(BeanKey key) {
+        synchronized (lifecycleMonitor) {
+            Registration registration = new Registration(key);
+            registration.previous = registrations.put(key, registration);
+            activeLifecycle.changed.add(registration);
+            return registration;
+        }
     }
 
     void completeInitialization() {
-        initializationComplete = true;
+        // Initializers can register more beans, including prototypes of their own class.
+        // Drain those additions before opening the startup readiness gate.
+        for (;;) {
+            List<Object> pending = snapshot().stream()
+                .filter(entry -> entry.bean != null && !entry.ready.isCompletedExceptionally())
+                .map(entry -> entry.bean)
+                .filter(bean -> classes.getAnnotation(bean.getClass(), Bean.class) != null)
+                .filter(this::needsInitialization)
+                .toList();
+            if (pending.isEmpty()) break;
+            for (Object bean : pending) {
+                assertBeanInjected(bean);
+                initializeBean(bean);
+            }
+        }
+        synchronized (lifecycleMonitor) {
+            initializationComplete = true;
+            activeLifecycle.changed.addAll(registrations.values().stream()
+                .filter(entry -> !entry.ready.isDone() && !activeLifecycle.changed.contains(entry)).toList());
+        }
+    }
+
+    void failInitialization(Throwable failure) {
+        synchronized (lifecycleMonitor) {
+            for (Registration current : registrations.values()) {
+                for (Registration entry = current; entry != null; entry = entry.previous) {
+                    entry.ready.completeExceptionally(failure);
+                }
+            }
+        }
+    }
+
+    public synchronized void assertBeanInjected(Object bean) {
+        if (injectionFailures.keySet().stream().anyMatch(accessor -> accessor.getObject() == bean)) {
+            throw new IllegalStateException("Unresolved required @Autowired dependencies for " + bean.getClass().getName());
+        }
     }
 
     public synchronized boolean markBeanInitialized(Object bean) {
         return initializedBeans.add(bean);
+    }
+
+    private synchronized boolean needsInitialization(Object bean) {
+        return !initializedBeans.contains(bean);
+    }
+
+    /** Runs initialization once per instance within the current framework lifecycle. */
+    public void initializeBean(Object bean) {
+        lifecycle(() -> {
+            if (markBeanInitialized(bean)) {
+                classes.getMethods(bean.getClass(), Initialize.class)
+                    .forEach(method -> Util.invokeMethod(method, bean));
+            }
+            return null;
+        });
     }
 
     public synchronized void recordInjectionFailure(FieldAccessor accessor, String name, boolean explicitName,

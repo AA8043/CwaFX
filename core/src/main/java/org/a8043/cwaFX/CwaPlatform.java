@@ -92,10 +92,11 @@ public class CwaPlatform {
             throw new IllegalStateException("The JavaFX application is not running.");
         }
         CompletableFuture<R> result = new CompletableFuture<>();
+        Supplier<R> invocation = AppContext.carryLifecycle(task);
         try {
             Platform.runLater(() -> {
                 try {
-                    result.complete(task.get());
+                    result.complete(invocation.get());
                 } catch (Throwable throwable) {
                     result.completeExceptionally(throwable);
                 }

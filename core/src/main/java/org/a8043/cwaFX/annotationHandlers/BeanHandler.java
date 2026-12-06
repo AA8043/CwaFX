@@ -27,7 +27,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
                 } else if (init.getSequence() == 1) {
                     injectDependency(clazz, context);
                 } else if (init.getSequence() == 2) {
-                    context.getBeans(clazz).forEach(bean -> initializeBean(clazz, bean, context));
+                    context.getBeans(clazz).forEach(context::initializeBean);
                 }
             }
 
@@ -35,9 +35,11 @@ public class BeanHandler implements AnnotationHandler<Bean> {
 
             case NewBeanEvent newBean -> {
                 if (newBean.getObject().getClass().equals(clazz)) {
-                    injectDependency(clazz, context);
+                    context.getClasses().getFields(clazz, Autowired.class)
+                        .forEach(field -> injectField(field, newBean.getObject(), context));
                     if (context.isInitializationComplete()) {
-                        initializeBean(clazz, newBean.getObject(), context);
+                        context.assertBeanInjected(newBean.getObject());
+                        context.initializeBean(newBean.getObject());
                     }
                 }
 
@@ -123,12 +125,6 @@ public class BeanHandler implements AnnotationHandler<Bean> {
                 accessor.set(dependency);
                 context.clearInjectionFailure(accessor);
             }
-        }
-    }
-
-    private static void initializeBean(Class<?> clazz, Object bean, AppContext context) {
-        if (context.markBeanInitialized(bean)) {
-            Util.getMethods(clazz, Initialize.class).forEach(method -> Util.invokeMethod(method, bean));
         }
     }
 

@@ -53,10 +53,11 @@ public class FxmlViewHandler implements AnnotationHandler<FxmlView> {
     private static <T> T onFxThread(Supplier<T> supplier) {
         if (Platform.isFxApplicationThread()) return supplier.get();
         CompletableFuture<T> result = new CompletableFuture<>();
+        Supplier<T> invocation = AppContext.carryLifecycle(supplier);
         try {
             Platform.runLater(() -> {
                 try {
-                    result.complete(supplier.get());
+                    result.complete(invocation.get());
                 } catch (Throwable failure) {
                     result.completeExceptionally(failure);
                 }

@@ -6,14 +6,14 @@ import lombok.Getter;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 public class Classes {
     @Getter(AccessLevel.PACKAGE)
-    private final Map<Class<?>, List<Annotation>> classMap = new HashMap<>();
+    private final Map<Class<?>, List<Annotation>> classMap = new ConcurrentHashMap<>();
 
     public <T extends Annotation> T getAnnotation(Class<?> clazz, Class<T> type) {
         if (!classMap.containsKey(clazz)) {

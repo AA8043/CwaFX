@@ -59,7 +59,7 @@ public class CwaFX {
     private final CountDownLatch fxLoadLatch = new CountDownLatch(1);
     private final AtomicReference<Throwable> fxLoadFailure = new AtomicReference<>();
     private final CompletableFuture<Void> fxStopped = new CompletableFuture<>();
-    private final List<Consumer<Event>> onEventList = new ArrayList<>();
+    private final List<Consumer<Event>> onEventList = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<org.a8043.cwaFX.userEvent.Event> pendingUserEvents = new ArrayList<>();
     private final Set<String> corruptionEvents = new HashSet<>();
     private boolean startupEventsDispatched;
@@ -71,6 +71,15 @@ public class CwaFX {
     }
 
     private void startApp() {
+        try {
+            startApplication();
+        } catch (RuntimeException | Error failure) {
+            context.failInitialization(failure);
+            throw failure;
+        }
+    }
+
+    private void startApplication() {
         log.info("Starting application with class: {}", clazz.getName());
 
         try {
@@ -147,6 +156,18 @@ public class CwaFX {
     }
 
     public void notifyEvent(Event event) {
+        context.lifecycle(() -> {
+            try {
+                dispatchEvent(event);
+            } catch (RuntimeException | Error failure) {
+                if (event instanceof InitEvent) context.failInitialization(failure);
+                throw failure;
+            }
+            return null;
+        });
+    }
+
+    private void dispatchEvent(Event event) {
         log.debug("Notifying event: {}", event);
         boolean destroying = event instanceof org.a8043.cwaFX.events.DestroyEvent;
         List<Throwable> failures = new ArrayList<>();
