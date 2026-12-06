@@ -31,8 +31,11 @@ public class WindowCreator {
     private final ObservableList<String> styles = FXCollections.observableArrayList(LIGHT_STYLE);
     private NotificationLocation notificationLocation = NotificationLocation.BOTTOM_RIGHT;
     private int notificationTime = 3000;
+    @Getter(AccessLevel.NONE)
     private final List<Window> windows = new ArrayList<>();
     private JSONObject statusJson;
+    @Setter(AccessLevel.NONE)
+    private boolean disposed;
 
     public WindowCreator(AppContext context) {
         this.context = context;
@@ -51,10 +54,11 @@ public class WindowCreator {
         statusJson = loaded;
         context.getCwaFX().addOnEvent(e -> {
             if (e instanceof DestroyEvent) {
+                disposed = true;
                 Throwable failure = null;
                 for (Window window : List.copyOf(windows)) {
                     try {
-                        window.closeNavigation();
+                        window.dispose();
                     } catch (RuntimeException | Error closeFailure) {
                         failure = appendFailure(failure, closeFailure);
                     }
@@ -72,7 +76,7 @@ public class WindowCreator {
 
     private static Throwable appendFailure(Throwable first, Throwable next) {
         if (first == null) return next;
-        first.addSuppressed(next);
+        if (first != next) first.addSuppressed(next);
         return first;
     }
 
@@ -81,6 +85,8 @@ public class WindowCreator {
     }
 
     public Window create(String name, String titleKey, int defaultWidth, int defaultHeight) {
+        Window.requireFxThread();
+        if (disposed) throw new IllegalStateException("Window creator has been disposed.");
         Stage stage = new Stage();
         stage.setTitle(I18n.get(titleKey));
 
@@ -98,8 +104,28 @@ public class WindowCreator {
 
         Window window = new Window(this, name, stage);
         windows.add(window);
-        context.addBean(new BeanKey(Window.class, name), window);
+        try {
+            context.addBean(new BeanKey(Window.class, name), window);
+        } catch (RuntimeException | Error failure) {
+            try { window.dispose(); }
+            catch (RuntimeException | Error cleanupFailure) {
+                if (failure != cleanupFailure) failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
+        updateStatusJson(window);
         return window;
+    }
+
+    /** Returns a read-only snapshot of windows retained for reuse. */
+    public List<Window> getWindows() {
+        return List.copyOf(windows);
+    }
+
+    void removeWindow(Window window) {
+        windows.remove(window);
+        context.getWindows().entrySet().removeIf(entry -> entry.getValue() == window);
+        context.removeBean(new BeanKey(Window.class, window.getName()), window);
     }
 
     public void setStyles(String... styles) {

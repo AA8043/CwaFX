@@ -1,0 +1,53 @@
+package org.a8043.cwaFX;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class BeanRemovalTest {
+    @Test
+    void removalUsesIdentityAndKeepsLifecycleRecordsUntilLastAliasIsRemoved() throws Exception {
+        AppContext context = new CwaFX(BeanRemovalTest.class, new String[0]).getContext();
+        EqualBean bean = new EqualBean();
+        BeanKey first = new BeanKey(EqualBean.class, "first");
+        BeanKey second = new BeanKey(EqualBean.class, "second");
+        context.addBean(first, bean);
+        context.addBean(second, bean);
+        context.markBeanInitialized(bean);
+        FieldAccessor field = new FieldAccessor(EqualBean.class.getDeclaredField("dependency"), bean);
+        context.recordInjectionFailure(field, "missing", true, false);
+
+        assertFalse(context.removeBean(first, new EqualBean()));
+        assertSame(bean, context.findBeanExact(EqualBean.class, "first"));
+        assertTrue(context.removeBean(first, bean));
+        assertTrue(context.getInitializedBeans().contains(bean));
+        assertTrue(context.getInjectionFailures().containsKey(field));
+        assertTrue(context.removeBean(second, bean));
+        assertFalse(context.removeBean(second, bean));
+        assertTrue(context.getBeans().isEmpty());
+        assertTrue(context.getInitializedBeans().isEmpty());
+        assertTrue(context.getInjectionFailures().isEmpty());
+    }
+
+    @Test
+    void removalInsideNewBeanCallbackDoesNotRestoreRemovedRegistration() {
+        CwaFX app = new CwaFX(BeanRemovalTest.class, new String[0]);
+        AppContext context = app.getContext();
+        BeanKey key = new BeanKey(EqualBean.class, "bean");
+        context.addBean(key, new EqualBean());
+        app.addOnEvent(event -> {
+            if (event instanceof org.a8043.cwaFX.events.NewBeanEvent added) {
+                context.removeBean(key, added.getObject());
+                throw new IllegalStateException("callback failed after removal");
+            }
+        });
+        assertThrows(IllegalStateException.class, () -> context.addBean(key, new EqualBean()));
+        assertNull(context.findBeanExact(EqualBean.class, "bean"));
+    }
+
+    private static class EqualBean {
+        Object dependency;
+        @Override public boolean equals(Object other) { return other instanceof EqualBean; }
+        @Override public int hashCode() { return 0; }
+    }
+}

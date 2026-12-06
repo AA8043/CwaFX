@@ -13,6 +13,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WindowNavigationTest {
     @Test
+    void closeReleasesHistoryEvenWhenCurrentPageThrowsAnError() {
+        PageRegistry registry = new PageRegistry();
+        AtomicInteger released = new AtomicInteger();
+        registry.registerFactory("first", () -> new PageDefinition("first", new Rectangle(), null,
+            released::incrementAndGet));
+        registry.registerFactory("second", () -> new PageDefinition("second", new Rectangle(), null, () -> {
+            released.incrementAndGet();
+            throw new AssertionError("page cleanup failed");
+        }));
+        WindowNavigation navigation = new WindowNavigation(registry, node -> {});
+        navigation.navigate("first", null);
+        navigation.navigate("second", null);
+        assertThrows(AssertionError.class, navigation::close);
+        assertFalse(navigation.canGoBack());
+        navigation.close();
+        assertEquals(2, released.get());
+    }
+
+    @Test
     void pushesPagesAndDeliversResultWhenGoingBack() {
         PageRegistry registry = new PageRegistry();
         TestPage home = new TestPage();

@@ -1,15 +1,13 @@
 package org.a8043.cwaFX.window;
 
+import javafx.animation.Animation;
 import javafx.scene.Node;
 import javafx.scene.layout.AnchorPane;
-import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 
-@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ModalController<N extends Node> {
-    private final Window window;
+    private Window window;
     @Getter
     private final N node;
     @Getter
@@ -19,8 +17,36 @@ public class ModalController<N extends Node> {
     private Runnable onClose;
 
     private boolean closing;
+    private boolean closed;
+    private Runnable cleanup = () -> {};
+    private Animation animation;
+
+    ModalController(Window window, N node, AnchorPane modalPane) {
+        this.window = window;
+        this.node = node;
+        this.modalPane = modalPane;
+    }
+
+    void setCleanup(Runnable cleanup) { this.cleanup = cleanup; }
+
+    boolean isClosing() { return closing; }
+
+    void play(Animation animation) {
+        stopAnimation();
+        this.animation = animation;
+        animation.play();
+    }
+
+    void stopAnimation() {
+        if (animation != null) {
+            animation.setOnFinished(null);
+            animation.stop();
+            animation = null;
+        }
+    }
 
     public void close() {
+        Window.requireFxThread();
         if (closing) {
             return;
         }
@@ -29,9 +55,16 @@ public class ModalController<N extends Node> {
     }
 
     void finishClose() {
-        window.getPane().getChildren().remove(modalPane);
-        if (onClose != null) {
-            onClose.run();
-        }
+        if (closed) return;
+        closing = true;
+        closed = true;
+        stopAnimation();
+        cleanup.run();
+        cleanup = () -> {};
+        window.removeModal(this);
+        window = null;
+        Runnable callback = onClose;
+        onClose = null;
+        if (callback != null) callback.run();
     }
 }

@@ -49,6 +49,7 @@ public class AppContext {
         final CompletableFuture<Object> ready = new CompletableFuture<>();
         volatile Object bean;
         Registration previous;
+        boolean removed;
 
         Registration(BeanKey key) { this.key = key; }
     }
@@ -109,6 +110,7 @@ public class AppContext {
         } finally {
             synchronized (lifecycleMonitor) {
                 for (Registration registration : transaction.changed.reversed()) {
+                    if (registration.removed) continue;
                     if (failure != null) {
                         registration.ready.completeExceptionally(failure);
                         if (registration.previous != null) registrations.put(registration.key, registration.previous);
@@ -334,6 +336,35 @@ public class AppContext {
                 throw failure;
             }
             return null;
+        });
+    }
+
+    /**
+     * Removes a registration only if it still refers to {@code expectedBean} by identity.
+     * Does not invoke destruction callbacks or clear references injected into other beans.
+     * Lifecycle coordination follows the same thread rules as {@link #addBean}.
+     * @return whether the matching registration was removed
+     */
+    public boolean removeBean(BeanKey key, Object expectedBean) {
+        Objects.requireNonNull(key, "Bean key must not be null.");
+        Objects.requireNonNull(expectedBean, "Expected bean must not be null.");
+        return lifecycle(() -> {
+            synchronized (lifecycleMonitor) {
+                Registration registration = registrations.get(key);
+                boolean removed = registration != null && registration.bean == expectedBean;
+                if (removed) {
+                    registrations.remove(key);
+                    for (Registration entry = registration; entry != null; entry = entry.previous) {
+                        entry.removed = true;
+                        entry.ready.completeExceptionally(new IllegalStateException("Bean removed: " + key));
+                    }
+                    registration.previous = null;
+                }
+                if (registrations.values().stream().noneMatch(entry -> entry.bean == expectedBean)) {
+                    discardFailedBean(expectedBean);
+                }
+                return removed;
+            }
         });
     }
 

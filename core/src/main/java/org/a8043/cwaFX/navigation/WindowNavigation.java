@@ -97,25 +97,26 @@ public final class WindowNavigation {
     }
 
     public void close() {
-        RuntimeException failure = null;
+        Throwable failure = null;
         if (current != null) {
             try {
                 current.dispose();
-            } catch (RuntimeException exception) {
+            } catch (RuntimeException | Error exception) {
                 failure = exception;
             }
         }
         for (PageEntry entry : history) {
             try {
                 entry.dispose();
-            } catch (RuntimeException exception) {
+            } catch (RuntimeException | Error exception) {
                 if (failure == null) failure = exception;
-                else failure.addSuppressed(exception);
+                else if (failure != exception) failure.addSuppressed(exception);
             }
         }
         history.clear();
         current = null;
-        if (failure != null) throw failure;
+        if (failure instanceof Error error) throw error;
+        if (failure instanceof RuntimeException exception) throw exception;
     }
 
     private record PageEntry(Node node, Object controller, Object parameter, Consumer<Object> onResult,

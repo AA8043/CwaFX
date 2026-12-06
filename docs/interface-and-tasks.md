@@ -82,6 +82,15 @@ NotificationController notice = window.showNotification("success", "操作完成
 `showModal` 返回的 controller 可调用 `close()`；通知默认显示 3000 毫秒，可通过 `WindowCreator.setNotificationTime`
 修改，设为小于等于 0 时不自动关闭。通知位置默认是右下角，可设置为 `NotificationLocation` 枚举值。
 
+窗口、模态框和通知的操作应在 JavaFX 线程执行。`window.getStage().hide()` 或 `close()` 仅隐藏窗口，保留页面和
+Bean 注册，之后可再次 `window.show()`。不再使用窗口时，在 JavaFX 线程调用 `window.dispose()` 永久释放；应用退出
+时框架也会统一调用它。释放会停止动画和通知计时器、卸载监听器、清理导航与内容，并移除窗口及 Bean 注册，保留已记录的
+窗口尺寸以供下次创建恢复。已注入其他对象的窗口引用不会自动清空，调用方应停止持有不再使用的窗口。
+
+`dispose()` 可重复调用；释放后的窗口不能再次显示、导航或新增弹层，需要通过 `WindowCreator.create` 创建新窗口。
+模态框正常关闭时在关闭动画结束并完成清理后调用 `onClose`；窗口释放时立即清理弹层并调用关闭回调。
+每个关闭回调最多执行一次，某个回调失败不会阻止其他资源释放，异常在清理后汇总抛出。
+
 `WindowCreator` 默认加载 `defaultStyles/light.css`。可用 `setStyles`、`addStyle` 和 `removeStyle` 更新所有已创建窗口的样式；深色主题资源为
 `WindowCreator.DARK_STYLE`。
 

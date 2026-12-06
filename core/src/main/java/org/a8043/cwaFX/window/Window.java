@@ -4,6 +4,9 @@ import animatefx.animation.*;
 import cn.hutool.core.util.ReflectUtil;
 import javafx.animation.*;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
+import javafx.event.EventHandler;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
@@ -28,7 +31,7 @@ import org.a8043.cwaFX.keyMapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.navigation.WindowNavigation;
 
-import java.util.Objects;
+import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -46,43 +49,55 @@ public class Window {
     @Getter
     private final WindowStatus status;
     private final WindowNavigation navigation;
+    private final List<Runnable> listenerCleanup = new ArrayList<>();
+    private final Set<ModalController<?>> modals = new LinkedHashSet<>();
+    private final Set<NotificationController> notifications = new LinkedHashSet<>();
+    @Getter
+    private boolean disposed;
 
     Window(WindowCreator windowCreator, String name, Stage stage) {
         this.windowCreator = windowCreator;
         this.name = name;
         this.stage = stage;
         scene = new Scene(pane);
-        status = new WindowStatus(stage.getWidth(), stage.getHeight(), stage.getX(), stage.getY(), stage.isMaximized());
+        // An unshown Stage has NaN coordinates, which cannot be saved as JSON numbers.
+        status = new WindowStatus(stage.getWidth(), stage.getHeight(),
+            Double.isFinite(stage.getX()) ? stage.getX() : 0,
+            Double.isFinite(stage.getY()) ? stage.getY() : 0, stage.isMaximized());
         navigation = new WindowNavigation(windowCreator.getContext().getBean(PageRegistry.class, "PageRegistry"),
             this::displayContent);
 
-        stage.widthProperty().addListener((obs, oldVal, newVal) -> {
+        listen(stage.widthProperty(), (obs, oldVal, newVal) -> {
             status.setWidth(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
-        stage.heightProperty().addListener((obs, oldVal, newVal) -> {
+        listen(stage.heightProperty(), (obs, oldVal, newVal) -> {
             status.setHeight(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
-        stage.xProperty().addListener((obs, oldVal, newVal) -> {
+        listen(stage.xProperty(), (obs, oldVal, newVal) -> {
+            if (!Double.isFinite(newVal.doubleValue())) return;
             status.setX(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
-        stage.yProperty().addListener((obs, oldVal, newVal) -> {
+        listen(stage.yProperty(), (obs, oldVal, newVal) -> {
+            if (!Double.isFinite(newVal.doubleValue())) return;
             status.setY(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
-        stage.maximizedProperty().addListener((obs, oldVal, newVal) -> {
+        listen(stage.maximizedProperty(), (obs, oldVal, newVal) -> {
             status.setMaximized(newVal);
             windowCreator.updateStatusJson(this);
         });
 
         KeyMappings keyMappings = windowCreator.getContext().getBean(KeyMappings.class, "KeyMappings");
-        scene.addEventHandler(KeyEvent.KEY_PRESSED, event -> keyMappings.getKeyMappings().stream()
+        EventHandler<KeyEvent> keyHandler = event -> keyMappings.getKeyMappings().stream()
             .filter(mapping -> mapping.getKey().match(event))
             .filter(mapping -> mapping.getOnlyIn() == null || scene.getFocusOwner() == mapping.getOnlyIn())
             .forEach(mapping -> windowCreator.getContext().getCwaFX()
-                .notifyEvent(new KeyPressEvent(mapping.getName()))));
+                .notifyEvent(new KeyPressEvent(mapping.getName())));
+        scene.addEventHandler(KeyEvent.KEY_PRESSED, keyHandler);
+        listenerCleanup.add(() -> scene.removeEventHandler(KeyEvent.KEY_PRESSED, keyHandler));
 
         stage.setScene(scene);
         updateStyle();
@@ -90,26 +105,32 @@ public class Window {
     }
 
     public void show() {
+        requireActive();
         stage.show();
     }
 
     public <T> void navigate(String pageName, T parameter) {
+        requireActive();
         navigation.navigate(pageName, parameter);
     }
 
     public <T, R> void navigate(String pageName, T parameter, Consumer<? super R> onResult) {
+        requireActive();
         navigation.navigate(pageName, parameter, onResult);
     }
 
     public <T> void replace(String pageName, T parameter) {
+        requireActive();
         navigation.replace(pageName, parameter);
     }
 
     public void back() {
+        requireActive();
         navigation.back();
     }
 
     public <R> void back(R result) {
+        requireActive();
         navigation.back(result);
     }
 
@@ -130,14 +151,62 @@ public class Window {
         }
     }
 
-    void closeNavigation() {
-        navigation.close();
+    private <T> void listen(ObservableValue<T> property, ChangeListener<T> listener) {
+        property.addListener(listener);
+        listenerCleanup.add(() -> property.removeListener(listener));
+    }
+
+    static void requireFxThread() {
+        if (!Platform.isFxApplicationThread()) {
+            throw new IllegalStateException("Window operations require the JavaFX application thread.");
+        }
+    }
+
+    private void requireActive() {
+        requireFxThread();
+        if (disposed) throw new IllegalStateException("Window has been disposed: " + name);
+    }
+
+    /**
+     * Permanently releases this window on the FX thread. Repeated calls have no effect.
+     * Hiding or closing the Stage alone preserves it for reuse. Cleanup continues after
+     * callback failures, which are reported after all resources have been released.
+     */
+    public void dispose() {
+        requireFxThread();
+        if (disposed) return;
+        disposed = true;
+        List<Runnable> cleanup = new ArrayList<>(listenerCleanup);
+        listenerCleanup.clear();
+        for (ModalController<?> modal : List.copyOf(modals)) cleanup.add(modal::finishClose);
+        for (NotificationController notice : List.copyOf(notifications)) cleanup.add(notice::dispose);
+        cleanup.add(navigation::close);
+        cleanup.add(() -> {
+            pane.getChildren().clear();
+            if (notificationContainer != null) notificationContainer.getChildren().clear();
+            notificationContainer = null;
+            scene.setRoot(new StackPane());
+        });
+        cleanup.add(stage::hide);
+        cleanup.add(() -> stage.setScene(null));
+        cleanup.add(() -> windowCreator.removeWindow(this));
+        Throwable failure = null;
+        for (Runnable action : cleanup) {
+            try { action.run(); }
+            catch (RuntimeException | Error exception) {
+                if (failure == null) failure = exception;
+                else if (failure != exception) failure.addSuppressed(exception);
+            }
+        }
+        if (failure instanceof Error error) throw error;
+        if (failure != null) throw new IllegalStateException("Window cleanup failed: " + name, failure);
     }
 
     private static final Duration MODAL_OPEN_DURATION  = Duration.millis(220);
     private static final Duration MODAL_CLOSE_DURATION = Duration.millis(180);
 
     public <N extends Node> ModalController<N> showModal(String name, N node) {
+        requireActive();
         VBox modal = new VBox();
         modal.getStyleClass().add("modal");
 
@@ -173,10 +242,19 @@ public class Window {
             AnchorPane.setTopAnchor(modal, (pane.getHeight() - h) / 2);
         };
 
-        modal.widthProperty().addListener((obs, o, n) -> recenter.run());
-        modal.heightProperty().addListener((obs, o, n) -> recenter.run());
-        pane.widthProperty().addListener((obs, o, n) -> recenter.run());
-        pane.heightProperty().addListener((obs, o, n) -> recenter.run());
+        ChangeListener<Number> listener = (obs, o, n) -> recenter.run();
+        modal.widthProperty().addListener(listener);
+        modal.heightProperty().addListener(listener);
+        pane.widthProperty().addListener(listener);
+        pane.heightProperty().addListener(listener);
+        controller.setCleanup(() -> {
+            modal.widthProperty().removeListener(listener);
+            modal.heightProperty().removeListener(listener);
+            pane.widthProperty().removeListener(listener);
+            pane.heightProperty().removeListener(listener);
+            closeButton.setOnAction(null);
+        });
+        modals.add(controller);
 
         closeButton.setOnAction(e -> controller.close());
 
@@ -188,8 +266,9 @@ public class Window {
         recenter.run();
 
         Platform.runLater(() -> {
+            if (disposed || controller.isClosing()) return;
             recenter.run();
-            buildOpenAnimation(modalPane, modal).play();
+            controller.play(buildOpenAnimation(modalPane, modal));
         });
 
         return controller;
@@ -215,9 +294,10 @@ public class Window {
     }
 
     void closeModal(ModalController<?> controller) {
+        controller.stopAnimation();
         AnchorPane modalPane = controller.getModalPane();
 
-        if (!pane.getChildren().contains(modalPane)) {
+        if (disposed || !pane.getChildren().contains(modalPane)) {
             controller.finishClose();
             return;
         }
@@ -245,7 +325,12 @@ public class Window {
         }
 
         closeAnim.setOnFinished(e -> controller.finishClose());
-        closeAnim.play();
+        controller.play(closeAnim);
+    }
+
+    void removeModal(ModalController<?> controller) {
+        pane.getChildren().remove(controller.getModalPane());
+        modals.remove(controller);
     }
 
     public void showTipModal(String text) {
@@ -260,6 +345,7 @@ public class Window {
     }
 
     public NotificationController showNotification(String name, String title, String content) {
+        requireActive();
         NotificationLocation location = windowCreator.getNotificationLocation();
         VBox container = getNotificationContainer(location);
 
@@ -272,6 +358,7 @@ public class Window {
         }
 
         NotificationController controller = new NotificationController(this, card, location, timer);
+        notifications.add(controller);
 
         Button closeButton = (Button) card.getProperties().get("closeButton");
         closeButton.setOnAction(e -> controller.close());
@@ -286,7 +373,7 @@ public class Window {
             container.getChildren().add(card);
         }
 
-        entranceAnimation(card, location).play();
+        controller.play(entranceAnimation(card, location));
         if (timer != null) {
             timer.play();
         }
@@ -313,11 +400,17 @@ public class Window {
     void removeNotification(NotificationController controller) {
         Region card = controller.getNode();
         if (notificationContainer == null || !notificationContainer.getChildren().contains(card)) {
+            controller.finishClose();
             return;
         }
         AnimationFX exit = exitAnimation(card, controller.getLocation());
-        exit.setOnFinished(e -> notificationContainer.getChildren().remove(card));
-        exit.play();
+        exit.setOnFinished(e -> controller.finishClose());
+        controller.play(exit);
+    }
+
+    void forgetNotification(NotificationController controller) {
+        if (notificationContainer != null) notificationContainer.getChildren().remove(controller.getNode());
+        notifications.remove(controller);
     }
 
     private VBox buildNotificationCard(String name, String title, String content) {
