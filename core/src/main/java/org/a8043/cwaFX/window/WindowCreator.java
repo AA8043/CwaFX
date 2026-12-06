@@ -6,6 +6,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
+import javafx.stage.Screen;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
@@ -87,22 +88,18 @@ public class WindowCreator {
     public Window create(String name, String titleKey, int defaultWidth, int defaultHeight) {
         Window.requireFxThread();
         if (disposed) throw new IllegalStateException("Window creator has been disposed.");
+        WindowStatus saved = statusJson.containsKey(name)
+            ? statusJson.getJSONObject(name).toBean(WindowStatus.class) : null;
+        WindowStatus placement = correctPlacement(saved, defaultWidth, defaultHeight);
         Stage stage = new Stage();
         stage.setTitle(I18n.get(titleKey));
+        stage.setX(placement.getX());
+        stage.setY(placement.getY());
+        stage.setWidth(placement.getWidth());
+        stage.setHeight(placement.getHeight());
+        stage.setMaximized(placement.isMaximized());
 
-        if (statusJson.containsKey(name)) {
-            WindowStatus status = statusJson.getJSONObject(name).toBean(WindowStatus.class);
-            stage.setX(status.getX());
-            stage.setY(status.getY());
-            stage.setWidth(status.getWidth());
-            stage.setHeight(status.getHeight());
-            stage.setMaximized(status.isMaximized());
-        } else {
-            stage.setWidth(defaultWidth);
-            stage.setHeight(defaultHeight);
-        }
-
-        Window window = new Window(this, name, stage);
+        Window window = new Window(this, name, stage, defaultWidth, defaultHeight);
         windows.add(window);
         try {
             context.addBean(new BeanKey(Window.class, name), window);
@@ -115,6 +112,25 @@ public class WindowCreator {
         }
         updateStatusJson(window);
         return window;
+    }
+
+    static WindowStatus correctPlacement(WindowStatus saved, int defaultWidth, int defaultHeight) {
+        return WindowPlacement.correct(saved, defaultWidth, defaultHeight,
+            Screen.getScreens().stream().map(Screen::getVisualBounds).toList(),
+            Screen.getPrimary().getVisualBounds());
+    }
+
+    /**
+     * Resets matching live windows to their default sizes, centered on the primary screen.
+     * Otherwise forgets the saved placement. Must run on the FX thread; changes are saved on exit.
+     */
+    public void resetWindowPlacement(String name) {
+        Window.requireFxThread();
+        if (disposed) throw new IllegalStateException("Window creator has been disposed.");
+        statusJson.remove(name);
+        for (Window window : List.copyOf(windows)) {
+            if (java.util.Objects.equals(window.getName(), name)) window.resetPlacement();
+        }
     }
 
     /** Returns a read-only snapshot of windows retained for reuse. */

@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+/** Persisted normal window bounds in logical coordinates, plus the maximized preference. */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor

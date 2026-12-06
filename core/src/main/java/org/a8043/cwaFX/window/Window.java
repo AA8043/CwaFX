@@ -48,6 +48,9 @@ public class Window {
     private VBox notificationContainer;
     @Getter
     private final WindowStatus status;
+    private final int defaultWidth;
+    private final int defaultHeight;
+    private boolean resettingPlacement;
     private final WindowNavigation navigation;
     private final List<Runnable> listenerCleanup = new ArrayList<>();
     private final Set<ModalController<?>> modals = new LinkedHashSet<>();
@@ -55,10 +58,12 @@ public class Window {
     @Getter
     private boolean disposed;
 
-    Window(WindowCreator windowCreator, String name, Stage stage) {
+    Window(WindowCreator windowCreator, String name, Stage stage, int defaultWidth, int defaultHeight) {
         this.windowCreator = windowCreator;
         this.name = name;
         this.stage = stage;
+        this.defaultWidth = defaultWidth;
+        this.defaultHeight = defaultHeight;
         scene = new Scene(pane);
         // An unshown Stage has NaN coordinates, which cannot be saved as JSON numbers.
         status = new WindowStatus(stage.getWidth(), stage.getHeight(),
@@ -68,20 +73,22 @@ public class Window {
             this::displayContent);
 
         listen(stage.widthProperty(), (obs, oldVal, newVal) -> {
+            if (!recordGeometry() || !Double.isFinite(newVal.doubleValue()) || newVal.doubleValue() <= 0) return;
             status.setWidth(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
         listen(stage.heightProperty(), (obs, oldVal, newVal) -> {
+            if (!recordGeometry() || !Double.isFinite(newVal.doubleValue()) || newVal.doubleValue() <= 0) return;
             status.setHeight(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
         listen(stage.xProperty(), (obs, oldVal, newVal) -> {
-            if (!Double.isFinite(newVal.doubleValue())) return;
+            if (!recordGeometry() || !Double.isFinite(newVal.doubleValue())) return;
             status.setX(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
         listen(stage.yProperty(), (obs, oldVal, newVal) -> {
-            if (!Double.isFinite(newVal.doubleValue())) return;
+            if (!recordGeometry() || !Double.isFinite(newVal.doubleValue())) return;
             status.setY(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
@@ -102,6 +109,33 @@ public class Window {
         stage.setScene(scene);
         updateStyle();
         setup(pane);
+    }
+
+    private boolean recordGeometry() {
+        return !resettingPlacement && !stage.isMaximized() && !stage.isIconified() && !stage.isFullScreen();
+    }
+
+    void resetPlacement() {
+        requireActive();
+        WindowStatus placement = WindowCreator.correctPlacement(null, defaultWidth, defaultHeight);
+        resettingPlacement = true;
+        try {
+            stage.setFullScreen(false);
+            stage.setIconified(false);
+            stage.setMaximized(false);
+            stage.setWidth(placement.getWidth());
+            stage.setHeight(placement.getHeight());
+            stage.setX(placement.getX());
+            stage.setY(placement.getY());
+            status.setWidth(placement.getWidth());
+            status.setHeight(placement.getHeight());
+            status.setX(placement.getX());
+            status.setY(placement.getY());
+            status.setMaximized(false);
+        } finally {
+            resettingPlacement = false;
+        }
+        windowCreator.updateStatusJson(this);
     }
 
     public void show() {
