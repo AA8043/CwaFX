@@ -24,6 +24,8 @@ public class ValidationResult {
         return new ValidationResult(true, null, new Object[0]);
     }
 
+    public Object[] getArguments() { return arguments.clone(); }
+
     public static ValidationResult invalid(String messageKey, Object... arguments) {
         return new ValidationResult(false, messageKey, arguments);
     }

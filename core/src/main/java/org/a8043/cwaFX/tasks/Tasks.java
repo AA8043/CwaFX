@@ -98,26 +98,32 @@ public class Tasks implements AutoCloseable {
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
-        if (cancelOnShutdown) executor.shutdownNow();
-        else executor.shutdown();
 
         Runnable clearTasks = () -> {
-            if (cancelOnShutdown) tasks.forEach(Task::cancel);
+            // Cancellation handlers synchronously remove tasks from the observed list on FX.
+            if (cancelOnShutdown) java.util.List.copyOf(tasks).forEach(Task::cancel);
             tasks.clear();
         };
-        if (javafx.application.Platform.isFxApplicationThread()) {
-            clearTasks.run();
-        } else if (CwaFX.getInstance() != null) {
-            try {
-                CwaPlatform.runOnFxThread(() -> {
-                    clearTasks.run();
-                    return null;
-                });
-            } catch (IllegalStateException ignored) {
+        try {
+            if (javafx.application.Platform.isFxApplicationThread()) {
+                clearTasks.run();
+            } else if (CwaFX.getInstance() != null) {
+                try {
+                    CwaPlatform.runOnFxThread(() -> {
+                        clearTasks.run();
+                        return null;
+                    });
+                } catch (IllegalStateException ignored) {
+                    tasks.clear();
+                }
+            } else {
                 tasks.clear();
             }
-        } else {
-            tasks.clear();
+        } finally {
+            // Mark tasks cancelled before interrupting the pool, so interruption is not
+            // misreported as task failure during an application-initiated cancellation.
+            if (cancelOnShutdown) executor.shutdownNow();
+            else executor.shutdown();
         }
     }
 

@@ -1021,3 +1021,6 @@
 .command-palette .command-error {
     -fx-text-fill: #ff9d98;
 }
+.form .form-error-message {
+    -fx-text-fill: #ff9d98;
+}

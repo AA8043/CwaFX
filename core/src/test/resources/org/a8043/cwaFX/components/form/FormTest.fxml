@@ -7,12 +7,12 @@
 <?import org.a8043.cwaFX.components.form.TextLengthRequirement?>
 
 <Form xmlns:fx="http://javafx.com/fxml/1" fx:controller="org.a8043.cwaFX.components.form.FormTest$FxmlController" onSubmit="#submit">
-    <TextFormItem labelKey="form.test.username" required="true">
+    <TextFormItem name="username" labelKey="form.test.username" required="true">
         <requirements>
             <TextLengthRequirement minLength="3" />
         </requirements>
     </TextFormItem>
-    <ComboBoxFormItem labelKey="form.test.role">
+    <ComboBoxFormItem name="role" labelKey="form.test.role">
         <options>
             <String fx:value="viewer" />
         </options>

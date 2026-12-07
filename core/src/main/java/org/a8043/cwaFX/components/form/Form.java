@@ -1,68 +1,101 @@
 package org.a8043.cwaFX.components.form;
 
+import javafx.application.Platform;
 import javafx.beans.DefaultProperty;
 import javafx.beans.InvalidationListener;
 import javafx.beans.property.*;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
+import javafx.concurrent.Task;
+import javafx.concurrent.Worker;
 import javafx.event.EventHandler;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.a8043.cwaFX.CwaPlatform;
 import org.a8043.cwaFX.I18n;
+import org.a8043.cwaFX.components.MaterialSpinner;
 import org.a8043.cwaFX.components.MaterialTextField;
-import org.a8043.cwaFX.window.Window;
-import org.a8043.cwaFX.window.WindowCreator;
+import org.a8043.cwaFX.tasks.Tasks;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
+/**
+ * Dynamic form with local validation and optional background submission. Access controls,
+ * configuration and form operations on FX. Only detached snapshots may be read in Task.call().
+ */
 @Slf4j
 @DefaultProperty("items")
 public class Form extends VBox {
     public static final String DEFAULT_SUBMIT_TEXT_KEY = "form.submit";
 
     @Getter
-    private final ObservableList<FormItem> items = FXCollections.observableArrayList();
+    private final ObservableList<FormItem> items = new FormItems(this);
+    @Getter
+    private final ObservableList<FormValidator> validators = FXCollections.observableArrayList();
     private final Map<FormItem, RenderedItem> renderedItems = new IdentityHashMap<>();
+    private final Map<FormItem, Object> initialValues = new IdentityHashMap<>();
     @Getter
     private final Button submitButton = new Button();
+    @Getter
+    private final Button cancelButton = new Button();
+    private final Label formError = new Label();
+    private final MaterialSpinner spinner = new MaterialSpinner(18);
+    private Node idleGraphic;
+    private boolean showingBusy;
     private final ReadOnlyBooleanWrapper submitting = new ReadOnlyBooleanWrapper(this, "submitting", false);
+    private final ReadOnlyObjectWrapper<FormSubmitResult> lastResult =
+        new ReadOnlyObjectWrapper<>(this, "lastResult");
     private final StringProperty submitTextKey = new SimpleStringProperty(this, "submitTextKey", DEFAULT_SUBMIT_TEXT_KEY);
     private final ObjectProperty<EventHandler<FormSubmitEvent>> onSubmit =
-        new SimpleObjectProperty<>(this, "onSubmit") {
-            @Override
-            protected void invalidated() {
-                Form.this.setEventHandler(FormSubmitEvent.FORM_SUBMIT, get());
-            }
-        };
+        new CheckedObjectProperty<>(this, "onSubmit", handler -> {
+            requireFxThread();
+            requireIdle();
+            if (handler != null && getAsyncSubmitHandler() != null) throw handlerConflict();
+        });
+    private final ObjectProperty<FormSubmitHandler> asyncSubmitHandler =
+        new CheckedObjectProperty<>(this, "asyncSubmitHandler", handler -> {
+            requireFxThread();
+            requireIdle();
+            if (handler != null && getOnSubmit() != null) throw handlerConflict();
+        });
     private final InvalidationListener itemConfigurationListener = observable -> rebuild();
+    private long revision;
+    private long attempt;
+    private Tasks tasks;
+    private Submission active;
 
     public Form() {
         getStyleClass().add("form");
         setSpacing(12);
         setFillWidth(true);
-
+        formError.getStyleClass().add("form-error-message");
+        formError.setWrapText(true);
         submitButton.getStyleClass().add("form-submit-button");
         submitButton.disableProperty().bind(submitting);
         submitButton.setOnAction(event -> submit());
-        submitTextKey.addListener((observable, oldValue, newValue) -> updateSubmitButtonText());
+        cancelButton.getStyleClass().add("form-cancel-button");
+        cancelButton.setText(resolve("form.submit.cancel"));
+        cancelButton.setOnAction(event -> cancelSubmit());
+        spinner.setRunning(false);
+        submitting.addListener(observable -> refreshChildren());
+        onSubmit.addListener(observable -> setEventHandler(FormSubmitEvent.FORM_SUBMIT, getOnSubmit()));
+        submitTextKey.addListener(observable -> updateSubmitButtonText());
         items.addListener((ListChangeListener<FormItem>) change -> {
             while (change.next()) {
                 if (change.wasRemoved()) {
-                    change.getRemoved().forEach(this::detachItem);
+                    change.getRemoved().stream().filter(item -> !containsIdentity(items, item)).forEach(this::detachItem);
                 }
-                if (change.wasAdded()) {
-                    change.getAddedSubList().forEach(this::attachItem);
-                }
+                if (change.wasAdded()) change.getAddedSubList().forEach(this::attachItem);
             }
             rebuild();
         });
@@ -70,60 +103,233 @@ public class Form extends VBox {
         rebuild();
     }
 
+    /** Returns false when busy, invalid or unable to start; true does not imply asynchronous success. */
     public boolean submit() {
-        if (submitting.get()) {
-            return false;
-        }
-        submitting.set(true);
+        requireFxThread();
+        if (isSubmitting()) return false;
+        attempt++;
+        submitting.set(true); // Also protects against reentry from validators and factories.
         try {
-            Object[] values = new Object[items.size()];
-            boolean valid = true;
-
-            for (int index = 0; index < items.size(); index++) {
-                FormItem item = items.get(index);
-                RenderedItem renderedItem = renderedItems.get(item);
-                item.clearError(renderedItem.row(), renderedItem.control(), resolve(item.getHelperTextKey()));
-
-                FormItem.InputValue inputValue = item.readInput(renderedItem.control());
-                ValidationResult failure = inputValue.error();
-                Object value = inputValue.value();
-
-                if (failure == null && item.isMissing(value) && item.isRequired()) {
-                    failure = ValidationResult.invalid(item.getRequiredMessageKey());
-                }
-                if (failure == null && value != null) {
-                    for (Requirement requirement : item.getRequirements()) {
-                        ValidationResult result = requirement.validate(value);
-                        if (!result.isValid()) {
-                            failure = result;
-                            break;
-                        }
-                    }
-                }
-
-                if (failure != null) {
-                    item.showError(renderedItem.row(), renderedItem.control(), resolve(failure));
-                    valid = false;
-                } else {
-                    values[index] = value;
-                }
-            }
-
-            if (!valid) {
-                submitting.set(false);
+            long snapshotVersion = revision;
+            lastResult.set(null);
+            clearErrors();
+            FormSnapshot values = snapshot();
+            if (!validateFields(values)) {
+                complete(null);
                 return false;
             }
-            fireEvent(new FormSubmitEvent(this, this, values));
-            submitting.set(false);
-            return true;
-        } catch (RuntimeException | Error exception) {
-            log.error("Form submit failed", exception);
-            submitting.set(false);
-            Window window = WindowCreator.findByScene(getScene());
-            if (window != null) {
-                window.showTipModal(I18n.get("form.error", exception.getMessage()));
+            FormValidationResult crossField = validateForm(values);
+            if (!crossField.isValid()) {
+                applyErrors(crossField);
+                complete(FormSubmitResult.invalid(crossField));
+                return false;
             }
+            if (getAsyncSubmitHandler() == null) {
+                fireEvent(new FormSubmitEvent(this, values));
+                complete(FormSubmitResult.success());
+                return true;
+            }
+            Tasks executor = tasks != null ? tasks : CwaPlatform.getBean("Tasks", Tasks.class);
+            if (executor == null) throw new IllegalStateException("No Tasks service is available");
+            Task<FormSubmitResult> task = Objects.requireNonNull(getAsyncSubmitHandler().createTask(values),
+                "The submission handler returned no task");
+            if (task.getState() != Worker.State.READY || executor.getTasks().contains(task)) {
+                throw new IllegalArgumentException("Return a new, unsubmitted Task");
+            }
+            Submission submission = new Submission(task, snapshotVersion);
+            active = submission;
+            task.stateProperty().addListener(submission);
+            executor.executeTask(task);
+            return true;
+        } catch (RuntimeException | Error failure) {
+            if (active != null) {
+                active.task.stateProperty().removeListener(active);
+                active = null;
+            }
+            fail(failure);
             return false;
+        }
+    }
+
+    /** Requests cooperative cancellation. It does not undo remote side effects. */
+    public boolean cancelSubmit() {
+        requireFxThread();
+        return active != null && active.task.cancel();
+    }
+
+    public ObjectProperty<FormSubmitHandler> asyncSubmitHandlerProperty() { return asyncSubmitHandler; }
+    public FormSubmitHandler getAsyncSubmitHandler() { return asyncSubmitHandler.get(); }
+    public void setAsyncSubmitHandler(FormSubmitHandler handler) { asyncSubmitHandler.set(handler); }
+    public void setTasks(Tasks tasks) { requireFxThread(); requireIdle(); this.tasks = tasks; }
+    public Tasks getTasks() { return tasks; }
+    public ReadOnlyObjectProperty<FormSubmitResult> lastResultProperty() { return lastResult.getReadOnlyProperty(); }
+    public FormSubmitResult getLastResult() { return lastResult.get(); }
+
+    /** Captures raw input and converted values without displaying errors or executing validators. */
+    public FormSnapshot snapshot() {
+        requireFxThread();
+        List<FormSnapshot.Field> fields = new ArrayList<>(items.size());
+        for (FormItem item : items) {
+            Node control = renderedItems.get(item).control();
+            FormItem.InputValue input = item.readInput(control);
+            fields.add(new FormSnapshot.Field(item.getName(), input.value(), item.captureInput(control),
+                input.error(), item::copyValue));
+        }
+        return new FormSnapshot(fields);
+    }
+
+    /** Updates only named fields present in the map. Null explicitly clears a field. */
+    public void setValues(Map<String, ?> values) { writeValues(values, false); }
+
+    /** Updates named reset baselines and fills those same fields immediately. */
+    public void setInitialValues(Map<String, ?> values) { writeValues(values, true); }
+
+    private void writeValues(Map<String, ?> values, boolean initial) {
+        requireFxThread();
+        requireIdle();
+        List<Map.Entry<FormItem, Object>> normalized = new ArrayList<>();
+        Objects.requireNonNull(values, "values").forEach((name, value) -> {
+            FormItem item = namedItem(name);
+            normalized.add(new AbstractMap.SimpleImmutableEntry<>(item, item.copyValue(item.normalizeValue(value))));
+        });
+        normalized.forEach(entry -> {
+            FormItem item = entry.getKey();
+            Node control = renderedItems.get(item).control();
+            item.writeValue(control, entry.getValue());
+            if (initial) initialValues.put(item, item.copyValue(item.captureInput(control)));
+        });
+        clearErrors();
+        lastResult.set(null);
+    }
+
+    /** Restores all current items, including unnamed items, to their initial input. */
+    public void reset() {
+        requireFxThread();
+        requireIdle();
+        for (FormItem item : items) {
+            item.writeValue(renderedItems.get(item).control(), item.copyValue(initialValues.get(item)));
+        }
+        clearErrors();
+        lastResult.set(null);
+    }
+
+    private boolean validateFields(FormSnapshot snapshot) {
+        boolean valid = true;
+        for (int index = 0; index < items.size(); index++) {
+            FormItem item = items.get(index);
+            ValidationResult failure = snapshot.getInputError(index);
+            Object value = snapshot.getValue(index);
+            if (failure == null && item.isMissing(value) && item.isRequired()) {
+                failure = ValidationResult.invalid(item.getRequiredMessageKey());
+            }
+            if (failure == null && value != null) {
+                for (Requirement requirement : item.getRequirements()) {
+                    ValidationResult result = Objects.requireNonNull(requirement.validate(value), "validation result");
+                    if (!result.isValid()) { failure = result; break; }
+                }
+            }
+            if (failure != null) {
+                showFieldError(item, failure);
+                valid = false;
+            }
+        }
+        return valid;
+    }
+
+    private FormValidationResult validateForm(FormSnapshot snapshot) {
+        Map<String, ValidationResult> fields = new LinkedHashMap<>();
+        List<ValidationResult> errors = new ArrayList<>();
+        // The registration list may be edited by user callbacks.
+        for (FormValidator validator : List.copyOf(validators)) {
+            FormValidationResult result = Objects.requireNonNull(validator.validate(snapshot), "validation result");
+            result.getFieldErrors().forEach((name, error) -> {
+                snapshot.getValue(name); // A misspelled field is a configuration error.
+                fields.putIfAbsent(name, error);
+            });
+            errors.addAll(result.getFormErrors());
+        }
+        return new FormValidationResult(fields, errors);
+    }
+
+    private void clearErrors() {
+        formError.setText("");
+        renderedItems.forEach((item, rendered) ->
+            item.clearError(rendered.row(), rendered.control(), resolve(item.getHelperTextKey())));
+        refreshChildren();
+    }
+
+    private void applyErrors(FormValidationResult result) {
+        // Resolve all names before applying any errors.
+        result.getFieldErrors().keySet().forEach(this::namedItem);
+        result.getFieldErrors().forEach((name, error) -> showFieldError(namedItem(name), error));
+        formError.setText(String.join("\n", result.getFormErrors().stream().map(this::resolve).toList()));
+        refreshChildren();
+    }
+
+    private void showFieldError(FormItem item, ValidationResult error) {
+        RenderedItem rendered = renderedItems.get(item);
+        item.showError(rendered.row(), rendered.control(), resolve(error));
+    }
+
+    private void fail(Throwable failure) {
+        log.error("Form submission failed", failure);
+        FormSubmitResult result = FormSubmitResult.failed();
+        try {
+            // A custom field renderer may itself have failed. Do not invoke it again here.
+            formError.setText(resolve("form.submit.failed"));
+        } finally {
+            complete(result);
+        }
+    }
+
+    private void complete(FormSubmitResult result) {
+        long completedAttempt = attempt;
+        submitting.set(false);
+        // A busy-state observer may immediately start another submission. Do not overwrite it.
+        if (attempt == completedAttempt) lastResult.set(result);
+    }
+
+    private FormItem namedItem(String name) {
+        if (name != null && !name.isBlank()) for (FormItem item : items) {
+            if (name.equals(item.getName())) return item;
+        }
+        throw new IllegalArgumentException("Unknown form field: " + name);
+    }
+
+    private void requireIdle() {
+        if (isSubmitting()) throw new IllegalStateException("The form is submitting");
+    }
+
+    private static IllegalArgumentException handlerConflict() {
+        return new IllegalArgumentException("onSubmit and asyncSubmitHandler are mutually exclusive");
+    }
+
+    private static void requireFxThread() {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("Form operations require the FX thread");
+    }
+
+    private final class Submission implements ChangeListener<Worker.State> {
+        private final Task<FormSubmitResult> task;
+        private final long version;
+        Submission(Task<FormSubmitResult> task, long version) { this.task = task; this.version = version; }
+        @Override public void changed(javafx.beans.value.ObservableValue<? extends Worker.State> observable,
+                                      Worker.State oldState, Worker.State state) {
+            if (state != Worker.State.SUCCEEDED && state != Worker.State.FAILED && state != Worker.State.CANCELLED) return;
+            task.stateProperty().removeListener(this);
+            if (active != this) return;
+            active = null;
+            try {
+                FormSubmitResult result;
+                if (state == Worker.State.CANCELLED) result = FormSubmitResult.cancelled();
+                else if (state == Worker.State.FAILED) {
+                    log.error("Form task failed", task.getException());
+                    result = FormSubmitResult.failed();
+                } else result = Objects.requireNonNull(task.getValue(), "The submission task returned no result");
+                if (version == revision) applyErrors(result.getValidation());
+                complete(result);
+            } catch (RuntimeException | Error failure) {
+                fail(failure);
+            }
         }
     }
 
@@ -160,23 +366,54 @@ public class Form extends VBox {
         this.onSubmit.set(onSubmit);
     }
 
+    void validateName(FormItem changing, String name) {
+        requireFxThread();
+        if (name.isBlank()) return;
+        for (FormItem item : items) {
+            if (item != changing && name.equals(item.getName())) {
+                throw new IllegalArgumentException("Duplicate form field: " + name);
+            }
+        }
+    }
+
+    void validateItems(List<FormItem> candidate) {
+        Set<String> names = new HashSet<>();
+        Set<FormItem> identities = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (FormItem item : candidate) {
+            Objects.requireNonNull(item, "form item");
+            if (!identities.add(item)) throw new IllegalArgumentException("A form item cannot appear twice");
+            if (item.owner != null && item.owner != this) throw new IllegalArgumentException("Item belongs to another form");
+            if (!item.getName().isBlank() && !names.add(item.getName())) {
+                throw new IllegalArgumentException("Duplicate form field: " + item.getName());
+            }
+            validateRequirements(item);
+        }
+    }
+
+    private static boolean containsIdentity(List<FormItem> list, FormItem item) {
+        return list.stream().anyMatch(candidate -> candidate == item);
+    }
+
     private void attachItem(FormItem item) {
+        if (item.owner == this) return;
+        item.owner = this;
         item.configurationVersionProperty().addListener(itemConfigurationListener);
     }
 
     private void detachItem(FormItem item) {
         item.configurationVersionProperty().removeListener(itemConfigurationListener);
         renderedItems.remove(item);
+        initialValues.remove(item);
+        item.owner = null;
         item.setControl(null);
     }
 
     private void rebuild() {
+        revision++;
         Map<FormItem, EditorState> currentValues = new IdentityHashMap<>();
-        renderedItems.forEach((item, rendered) ->
-            currentValues.put(item, captureState(item, rendered.control())));
+        renderedItems.forEach((item, rendered) -> currentValues.put(item, captureState(item, rendered.control())));
         renderedItems.clear();
-
-        List<Node> rows = new ArrayList<>(items.size() + 1);
+        formError.setText("");
         for (FormItem item : items) {
             validateRequirements(item);
             String label = resolve(item.getLabelKey());
@@ -184,19 +421,40 @@ public class Form extends VBox {
             Node control = item.createControl(label, helperText);
             Node row = item.createRow(control, label, helperText);
             EditorState currentValue = currentValues.get(item);
-            if (currentValue != null && currentValue.value() != null) {
-                item.writeValue(control, currentValue.value());
-            }
-            renderedItems.put(item, new RenderedItem(row, control));
+            if (currentValue != null) item.writeValue(control, item.copyValue(currentValue.value()));
+            if (!initialValues.containsKey(item)) initialValues.put(item, item.copyValue(item.captureInput(control)));
+            StackPane container = new StackPane(row);
+            VBox.setVgrow(container, item.growsVertically() ? Priority.ALWAYS : Priority.NEVER);
+            renderedItems.put(item, new RenderedItem(row, control, container));
             item.setControl(control);
-            rows.add(row);
         }
-        rows.add(submitButton);
-        getChildren().setAll(rows);
-        for (Map.Entry<FormItem, EditorState> entry : currentValues.entrySet()) {
-            RenderedItem rendered = renderedItems.get(entry.getKey());
-            if (rendered != null) restoreState(rendered.control(), entry.getValue());
+        refreshChildren();
+        currentValues.forEach((item, state) -> {
+            RenderedItem rendered = renderedItems.get(item);
+            if (rendered != null) restoreState(rendered.control(), state);
+        });
+    }
+
+    private void refreshChildren() {
+        boolean busy = isSubmitting() && getAsyncSubmitHandler() != null;
+        if (busy != showingBusy) {
+            if (busy) { idleGraphic = submitButton.getGraphic(); submitButton.setGraphic(spinner); }
+            else { submitButton.setGraphic(idleGraphic); idleGraphic = null; }
+            showingBusy = busy;
+            spinner.setRunning(busy);
         }
+        List<Node> children = new ArrayList<>();
+        for (FormItem item : items) {
+            RenderedItem rendered = renderedItems.get(item);
+            if (rendered != null) {
+                rendered.container().setDisable(busy);
+                children.add(rendered.container());
+            }
+        }
+        if (!formError.getText().isEmpty()) children.add(formError);
+        children.add(submitButton);
+        if (busy) children.add(cancelButton);
+        if (!getChildren().equals(children)) getChildren().setAll(children);
     }
 
     private static EditorState captureState(FormItem item, Node control) {
@@ -246,7 +504,7 @@ public class Form extends VBox {
         submitButton.setAlignment(Pos.CENTER);
     }
 
-    private record RenderedItem(Node row, Node control) {
+    private record RenderedItem(Node row, Node control, Node container) {
     }
 
     private record EditorState(Object value, int anchor, int caretPosition, boolean focused) {

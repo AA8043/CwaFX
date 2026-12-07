@@ -3,6 +3,7 @@ package org.a8043.cwaFX.components.form;
 import javafx.beans.DefaultProperty;
 import javafx.beans.InvalidationListener;
 import javafx.beans.property.*;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.css.PseudoClass;
@@ -22,6 +23,22 @@ public abstract class FormItem {
 
     private static final PseudoClass PSEUDO_ERROR = PseudoClass.getPseudoClass("form-error");
 
+    @EqualsAndHashCode.Exclude
+    Form owner;
+    private final StringProperty name = new SimpleStringProperty(this, "name", "") {
+        @Override public void set(String value) {
+            String normalized = value == null || value.isBlank() ? "" : value;
+            if (owner != null) owner.validateName(FormItem.this, normalized);
+            super.set(normalized);
+        }
+        @Override public void bind(ObservableValue<? extends String> observable) {
+            throw new UnsupportedOperationException("Form field names cannot be bound; use setName");
+        }
+        @Override public void bindBidirectional(Property<String> other) {
+            throw new UnsupportedOperationException("Form field names cannot be bound; use setName");
+        }
+    };
+
     private final StringProperty labelKey = new SimpleStringProperty(this, "labelKey", "");
     private final StringProperty helperTextKey = new SimpleStringProperty(this, "helperTextKey", "");
     private final BooleanProperty required = new SimpleBooleanProperty(this, "required", false);
@@ -40,6 +57,34 @@ public abstract class FormItem {
         required.addListener(listener);
         requiredMessageKey.addListener(listener);
         requirements.addListener(listener);
+        name.addListener(listener);
+    }
+
+    public StringProperty nameProperty() { return name; }
+    public String getName() { return name.get(); }
+    public void setName(String value) { name.set(value); }
+
+    /** Validates a programmatic value before any field in a batch is changed. */
+    protected Object normalizeValue(Object value) {
+        if (value != null && !getValueType().isInstance(value)) {
+            throw new IllegalArgumentException("Value must be a " + getValueType().getTypeName());
+        }
+        return value;
+    }
+
+    /**
+     * Copies values into/out of snapshots and reset baselines. Override for mutable custom
+     * values and raw input representations. The implementation must be pure, thread-safe,
+     * and must not access controls; snapshots may be read from a Task's background thread.
+     */
+    protected Object copyValue(Object value) {
+        if (value == null || value instanceof String || value instanceof Boolean
+            || value instanceof Character || value instanceof Byte || value instanceof Short
+            || value instanceof Integer || value instanceof Long || value instanceof Float
+            || value instanceof Double || value instanceof java.math.BigInteger
+            || value instanceof java.math.BigDecimal || value instanceof java.time.LocalDate
+            || value instanceof java.util.UUID || value instanceof Enum<?>) return value;
+        throw new IllegalArgumentException("Custom mutable values require FormItem.copyValue");
     }
 
     /**

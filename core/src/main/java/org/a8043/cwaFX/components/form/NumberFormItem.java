@@ -5,6 +5,13 @@ import org.a8043.cwaFX.components.MaterialTextField;
 
 public class NumberFormItem extends TextFormItem {
     @Override
+    protected Object normalizeValue(Object value) {
+        if (value == null) return null;
+        if (value instanceof Number number && Double.isFinite(number.doubleValue())) return number.doubleValue();
+        throw new IllegalArgumentException("Number form values must be finite numbers");
+    }
+
+    @Override
     public Class<?> getValueType() {
         return Double.class;
     }

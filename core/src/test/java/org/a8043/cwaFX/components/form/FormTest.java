@@ -31,13 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FormTest {
     @BeforeAll
-    static void startToolkit() throws InterruptedException {
-        CountDownLatch started = new CountDownLatch(1);
-        try {
-            Platform.startup(started::countDown);
-            assertTrue(started.await(10, TimeUnit.SECONDS));
-        } catch (IllegalStateException ignored) {
-        }
+    static void startToolkit() throws Exception {
+        FormTestSupport.startToolkit();
     }
 
     @Test
@@ -114,6 +109,8 @@ class FormTest {
             assertTrue(form.submit());
             assertNotNull(controller.event);
             assertArrayEquals(new Object[]{"Ada", null}, controller.event.getValues());
+            assertEquals("Ada", controller.event.getValue("username"));
+            assertTrue(controller.event.getNamedValues().containsKey("role"));
             return null;
         });
     }
