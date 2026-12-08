@@ -67,3 +67,61 @@ private void save() {
 这些方法先更新内存中的映射，收到应用销毁事件（`DestroyEvent`）时才保存到
 `settingsBaseDir/keyMappings.json`；只有 `settingsBaseDir` 为默认值 `.` 时，文件才位于工作目录。
 下次创建 `KeyMappings` 时读取该文件，注册同名快捷键时优先使用已保存的组合键。
+
+### 默认值、冲突与编辑器
+
+注册时可用第四个参数提供动作说明的国际化 key；原三参数构造方法仍可用，编辑器会直接显示动作名：
+
+```java
+keyMappings.add(new KeyMapping("save",
+    new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN),
+    null, "shortcut.save"));
+```
+
+在应用语言资源中添加 `shortcut.save=保存文件`。注册动作名称必须唯一。
+`onlyIn` 保持精确焦点匹配：只在焦点恰好位于指定 Node 时启用，不包含其子节点。
+
+同一次按键最多分发一个 `KeyPressEvent`：精确焦点动作优先于全局动作，同级按注册顺序选择第一个。
+改键和恢复默认不改变注册顺序；被控件或录入编辑器消费的事件不会再分发。
+该规则管理 CwaFX 动作，不管理应用自行设置的 Scene accelerators 或操作系统快捷键。
+
+```java
+keyMappings.setKey("save", KeyCombination.valueOf("Ctrl+Shift+S"));
+boolean customized = keyMappings.isOverridden("save");
+keyMappings.resetToDefault("save"); // 删除用户覆盖，采用本次注册的默认组合键
+keyMappings.resetAllToDefaults();   // 清除所有覆盖，包括当前未注册的动作
+
+// FX 线程：只读、可观察的当前映射列表，元素包含 defaultKey、descriptionKey、overridden。
+ObservableList<KeyMapping> mappings = keyMappings.getMappings();
+List<KeyMappingConflict> conflicts = keyMappings.getConflicts();
+List<KeyMappingConflict> preview = keyMappings.getConflicts(
+    "save", KeyCombination.valueOf("Ctrl+P")); // 预览，不修改配置
+```
+
+冲突检测覆盖全局与全局、全局与精确焦点、相同精确焦点之间的组合键重叠；不同焦点 Node 不互相冲突。
+检测使用 JavaFX 的实际匹配规则，处理 `ANY` 修饰键和当前平台 `Shortcut` 别名。
+标准 `KeyCodeCombination`、`KeyCharacterCombination` 按当前键盘布局检测；`NO_MATCH` 表示未分配。
+自定义 `KeyCombination` 仍参与运行时分发，但静态冲突报告不穷尽其自定义匹配逻辑。
+
+`getKeyMappings()` 返回不可修改的快照；需要刷新界面时使用 `getMappings()`。
+注册、改键支持启动线程调用，运行时建议在 FX 线程操作；可观察列表的通知在 FX 已启动后切换到 FX 线程。
+对未知动作调用改键或单项恢复默认会抛出 `IllegalArgumentException`。
+
+在 FX 线程创建编辑器，并放入设置页面：
+
+```java
+KeyMappingsEditor editor = new KeyMappingsEditor(keyMappings);
+settingsPane.getChildren().add(editor);
+// 设置页永久释放时执行；临时切页或脱离 Scene 会自动停止录入。
+editor.close();
+```
+
+编辑器显示说明、当前键、默认键、作用域和覆盖状态。选择动作，点击“录入快捷键”，
+按下并释放组合键后点击“使用此快捷键”。冲突时展示涉及动作，必须勾选确认才可应用。
+录入期间拦截所在 Scene 的按键；Escape 或“取消录入”取消，单独的修饰键不作为组合键。
+录入按下的 Ctrl/Meta 等物理修饰键；应用可在注册默认值时使用跨平台 `SHORTCUT_DOWN`。
+系统保留键和输入法拦截的组合键可能无法录入，Escape 保留用于取消录入。
+
+修改立即生效，退出时通过现有 JSON 存储保存；不是点击后立即写磁盘。
+旧文件中的动作映射作为用户覆盖继续读取。恢复默认后不持久化默认组合键，之后升级应用可采用新的默认值。
+已被旧版本保存的默认值无法与用户主动修改区分，因此同样视为覆盖，可在编辑器中恢复默认。

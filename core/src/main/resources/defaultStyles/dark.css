@@ -1024,3 +1024,8 @@
 .form .form-error-message {
     -fx-text-fill: #ff9d98;
 }
+
+.key-mappings-editor { -fx-padding: 12; }
+.key-mappings-editor .key-conflict { -fx-text-fill: #ffc168; }
+.key-mappings-editor .key-editor-controls { -fx-background-color: transparent; }
+.key-mappings-editor .key-editor-controls > .viewport { -fx-background-color: transparent; }

@@ -102,11 +102,13 @@ public class Window {
         });
 
         KeyMappings keyMappings = windowCreator.getContext().getBean(KeyMappings.class, "KeyMappings");
-        EventHandler<KeyEvent> keyHandler = event -> keyMappings.getKeyMappings().stream()
-            .filter(mapping -> mapping.getKey().match(event))
-            .filter(mapping -> mapping.getOnlyIn() == null || scene.getFocusOwner() == mapping.getOnlyIn())
-            .forEach(mapping -> windowCreator.getContext().getCwaFX()
-                .notifyEvent(new KeyPressEvent(mapping.getName())));
+        EventHandler<KeyEvent> keyHandler = event -> {
+            var mapping = keyMappings.resolve(event, scene.getFocusOwner());
+            if (mapping != null) {
+                event.consume();
+                windowCreator.getContext().getCwaFX().notifyEvent(new KeyPressEvent(mapping.getName()));
+            }
+        };
         scene.addEventHandler(KeyEvent.KEY_PRESSED, keyHandler);
         listenerCleanup.add(() -> scene.removeEventHandler(KeyEvent.KEY_PRESSED, keyHandler));
 
