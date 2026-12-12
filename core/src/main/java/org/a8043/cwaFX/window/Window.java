@@ -45,16 +45,14 @@ public class Window {
     private final String name;
     /**
      * Underlying Stage for title, icon, size, window state and close-event configuration.
-     * Use {@link #show()} to display NATIVE/CUSTOM windows so native initialization runs.
-     * Do not replace their Scene/root, change StageStyle or install another native window procedure.
+     * Use {@link #show()} to initialize the native appearance of a NATIVE window.
      *
      * @return this window's Stage
      */
     @Getter
     private final Stage stage;
     /**
-     * Content container for pages, modals and notifications, separate from the title bar.
-     * Navigation updates this container without replacing custom title bar content.
+     * Content container for pages, modals and notifications.
      *
      * @return the live application content pane
      */
@@ -94,6 +92,8 @@ public class Window {
             Double.isFinite(stage.getY()) ? stage.getY() : 0, stage.isMaximized());
         navigation = new WindowNavigation(windowCreator.getContext().getBean(PageRegistry.class, "PageRegistry"),
             this::displayContent);
+        stage.setScene(scene);
+        chrome = new WindowChrome(stage, pane, options);
 
         listen(stage.widthProperty(), (obs, oldVal, newVal) -> {
             if (!recordGeometry() || !Double.isFinite(newVal.doubleValue()) || newVal.doubleValue() <= 0) return;
@@ -131,10 +131,8 @@ public class Window {
         scene.addEventHandler(KeyEvent.KEY_PRESSED, keyHandler);
         listenerCleanup.add(() -> scene.removeEventHandler(KeyEvent.KEY_PRESSED, keyHandler));
 
-        stage.setScene(scene);
         updateStyle();
         setup(pane);
-        chrome = new WindowChrome(stage, pane, options);
     }
 
     private boolean recordGeometry() {
@@ -165,17 +163,15 @@ public class Window {
     }
 
     /**
-     * Shows this window on the FX thread, preparing and installing native title bar integration
-     * before display in NATIVE/CUSTOM mode. Use this method for enhanced modes so initialization
-     * and failure cleanup run; direct Stage {@code show()} or {@code showAndWait()} bypass them.
+     * Shows this window on the FX thread. In NATIVE mode, this method applies the configured
+     * title bar appearance before showing the Stage.
      *
      * <p>Hiding the Stage detaches native bindings; showing it again obtains a fresh native handle
      * and reinstalls them. If initialization fails, this display attempt is cleaned up and the
      * window is hidden; the caller may correct the cause and retry.
      *
      * @throws IllegalStateException if called outside the FX thread, the window is disposed,
-     *                               native integration fails, or an earlier runtime title bar
-     *                               failure prevents reuse
+     *                               or native integration fails
      */
     public void show() {
         requireActive();
@@ -197,8 +193,7 @@ public class Window {
     }
 
     /**
-     * Returns the requested appearance, which may differ from the effective native theme
-     * when CUSTOM mode automatically chooses button contrast from CSS.
+     * Returns the requested title bar appearance.
      *
      * @return the non-null requested appearance
      */
@@ -207,26 +202,14 @@ public class Window {
     }
 
     /**
-     * Returns the current CUSTOM content, including a framework-created {@link WindowTitleBar}.
-     * Native window buttons are outside this node. Modify attached content on the FX thread.
-     *
-     * @return the content node, or {@code null} in other modes or after disposal
-     */
-    public Node getTitleBarContent() {
-        return chrome.content();
-    }
-
-    /**
-     * Updates NATIVE/CUSTOM appearance on the FX thread. A hidden window stores the request
-     * for its next display; a visible window applies it immediately. Unsupported explicit
-     * attributes fail without fallback. CUSTOM caption and text colors must be styled with CSS.
+     * Updates the native title bar appearance on the FX thread. A hidden window stores the request
+     * for its next display. A visible window applies it immediately.
      *
      * <p>If a native update fails, the previous configuration is retained and restoration is
      * attempted. If restoration also fails, the Stage is hidden to avoid a partially updated frame.
      *
      * @param appearance the non-null replacement appearance
      * @throws NullPointerException          if {@code appearance} is {@code null}
-     * @throws IllegalArgumentException      if CUSTOM mode is given native caption or text colors
      * @throws UnsupportedOperationException if an explicit attribute is unsupported by the OS
      * @throws IllegalStateException         if called outside the FX thread, the window is disposed,
      *                                       the mode is SYSTEM, or a native update fails
@@ -234,23 +217,6 @@ public class Window {
     public void setTitleBarAppearance(TitleBarAppearance appearance) {
         requireActive();
         chrome.setAppearance(appearance);
-    }
-
-    /**
-     * Replaces CUSTOM title bar content on the FX thread, preserving the native window buttons.
-     * Passing {@code null} creates a fresh built-in {@link WindowTitleBar}. Passing the current
-     * non-null content has no effect. A replaced framework-created component is closed;
-     * application-supplied bindings, listeners and component lifecycles remain the caller's responsibility.
-     *
-     * @param node unattached replacement content, the current content, or {@code null} for the default
-     * @throws IllegalArgumentException if a different node already belongs to a parent or Scene
-     * @throws IllegalStateException    if called outside the FX thread, the window is disposed,
-     *                                  the mode is not CUSTOM, or native geometry updating fails
-     * @see TitleBarRole
-     */
-    public void setTitleBarContent(Node node) {
-        requireActive();
-        chrome.setContent(node);
     }
 
     public <T> void navigate(String pageName, T parameter) {

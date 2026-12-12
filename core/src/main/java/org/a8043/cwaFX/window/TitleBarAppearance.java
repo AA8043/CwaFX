@@ -7,9 +7,7 @@ import java.util.Objects;
 
 /**
  * Immutable native frame preferences. Null colors restore Windows defaults.
- * Colors must be opaque; caption and text colors apply only to NATIVE mode. In CUSTOM
- * mode, style JavaFX content with CSS and use these preferences for native theme, border
- * and corners. Native window button colors remain under Windows control.
+ * Colors must be opaque. These preferences apply to the system-drawn title bar in NATIVE mode.
  *
  * <p>Explicit non-default preferences require the corresponding
  * {@link TitleBarCapabilities.Feature}. The current backend exposes these documented DWM
@@ -54,8 +52,7 @@ public class TitleBarAppearance {
      */
     public enum Theme {
         /**
-         * Follow the Windows app theme in NATIVE mode. In CUSTOM mode, choose native button
-         * contrast from the CSS frame background when possible, otherwise follow Windows.
+         * Follow the Windows app theme.
          */
         SYSTEM,
         /**
@@ -99,10 +96,8 @@ public class TitleBarAppearance {
      * Creates native appearance preferences without accessing a window or checking OS support.
      *
      * @param theme        the non-null native theme preference
-     * @param captionColor opaque native caption background, or {@code null} for the system default;
-     *                     must be {@code null} in CUSTOM mode
-     * @param textColor    opaque native caption text color, or {@code null} for the system default;
-     *                     must be {@code null} in CUSTOM mode
+     * @param captionColor opaque native caption background, or {@code null} for the system default
+     * @param textColor    opaque native caption text color, or {@code null} for the system default
      * @param borderColor  opaque native border color, or {@code null} for the system default
      * @param corners      the non-null corner preference
      * @throws NullPointerException     if {@code theme} or {@code corners} is {@code null}

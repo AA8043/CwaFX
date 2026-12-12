@@ -29,7 +29,7 @@ abstract class ProcessorTestSupport {
             }
         };
         try (StandardJavaFileManager manager = compiler.getStandardFileManager(diagnostics, Locale.ROOT, null)) {
-            List<String> options = List.of("--release", "21", "-proc:only", "-classpath",
+            List<String> options = List.of("--release", "25", "-proc:only", "-classpath",
                 System.getProperty("processor.test.classpath"), "-d", directory.toString());
             JavaCompiler.CompilationTask task = compiler.getTask(null, manager, diagnostics, options,
                 null, List.of(file));

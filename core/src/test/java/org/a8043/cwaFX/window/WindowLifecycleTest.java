@@ -429,18 +429,16 @@ class WindowLifecycleTest {
     }
 
     @Test
-    void legacyCreationKeepsSystemTitleBarAndUnsupportedModesDoNotRegisterAWindow() throws Exception {
+    void defaultCreationUsesSystemTitleBarAndUnsupportedNativeModeDoesNotRegister() throws Exception {
         onFx(() -> {
             Fixture fixture = fixture();
             Window normal = fixture.create("normal");
             try {
                 assertEquals(TitleBarMode.SYSTEM, normal.getTitleBarMode());
-                assertNull(normal.getTitleBarContent());
                 assertSame(normal.getPane(), normal.getStage().getScene().getRoot());
-                assertThrows(IllegalStateException.class, () -> normal.setTitleBarContent(new Label("bar")));
-                if (!fixture.creator.getTitleBarCapabilities().supports(TitleBarMode.CUSTOM)) {
+                if (!fixture.creator.getTitleBarCapabilities().supports(TitleBarMode.NATIVE)) {
                     assertThrows(UnsupportedOperationException.class, () -> fixture.creator.create(
-                        "unsupported", "modal.info", 500, 400, WindowOptions.customTitleBar()));
+                        "unsupported", "modal.info", 500, 400, WindowOptions.nativeTitleBar(TitleBarAppearance.DEFAULT)));
                     assertEquals(List.of(normal), fixture.creator.getWindows());
                 }
             } finally {

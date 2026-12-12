@@ -6,8 +6,12 @@ plugins {
 }
 
 javafx {
-    version = "21.0.4"
+    version = "27.0.1.1"
     modules = listOf("javafx.controls", "javafx.fxml")
+}
+
+lombok {
+    version = "1.18.42"
 }
 
 publishing {

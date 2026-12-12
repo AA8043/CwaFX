@@ -1029,26 +1029,3 @@
 .key-mappings-editor .key-conflict { -fx-text-fill: #ffc168; }
 .key-mappings-editor .key-editor-controls { -fx-background-color: transparent; }
 .key-mappings-editor .key-editor-controls > .viewport { -fx-background-color: transparent; }
-
-/* Custom window caption. */
-.window-title-frame {
-    -fx-background-color: #20242b;
-}
-
-.window-title-bar {
-    -fx-background-color: #20242b;
-    -fx-alignment: center-left;
-    -fx-spacing: 8;
-    -fx-padding: 0 0 0 12;
-    -fx-min-height: 36;
-    -fx-pref-height: 36;
-}
-
-.window-title-bar:inactive .window-title {
-    -fx-opacity: 0.6;
-}
-
-.window-title-content {
-    -fx-alignment: center-left;
-    -fx-spacing: 8;
-}

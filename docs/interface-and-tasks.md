@@ -115,7 +115,7 @@ windowCreator.resetWindowPlacement("main");
 `WindowCreator` 默认加载 `defaultStyles/light.css`。可用 `setStyles`、`addStyle` 和 `removeStyle` 更新所有已创建窗口的样式；深色主题资源为
 `WindowCreator.DARK_STYLE`。
 
-详见[自定义窗口标题栏](window-title-bars.md)：支持按窗口启用 Windows 原生外观定制或自定义内容，并保留原生窗口交互。
+Windows 原生换肤和 JavaFX 自定义标题栏的用法见[窗口标题栏](window-title-bars.md)。
 
 ## 页面导航
 

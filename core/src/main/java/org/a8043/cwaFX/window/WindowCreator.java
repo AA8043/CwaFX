@@ -98,22 +98,12 @@ public class WindowCreator {
     }
 
     /**
-     * Creates an initially hidden window with a fixed title bar mode on the FX thread.
-     * Saved placement for {@code name} is restored when usable, with off-screen geometry corrected
-     * for the current displays. The result is retained by this creator and registered in the context.
+     * Creates and registers an initially hidden window on the FX thread, restoring its saved placement.
      *
-     * <p>NATIVE/CUSTOM require Windows 10/11 and JavaFX 21 internal access. When JavaFX is on
-     * the module path and CwaFX on the classpath, export
-     * {@code javafx.graphics/com.sun.javafx.stage} and {@code javafx.graphics/com.sun.javafx.tk}
-     * to {@code ALL-UNNAMED}; CUSTOM also requires opening
-     * {@code javafx.graphics/com.sun.javafx.tk.quantum}. For a named CwaFX module, target its
-     * actual module name instead. Failures report the required JVM arguments; unsupported
-     * modes or explicit appearance features never silently fall back.
-     *
-     * <p>Use {@link Window#show()} to display the result and initialize native bindings.
-     * A supplied title bar node must not belong to any parent or Scene, and cannot be shared
-     * between windows. Do not replace an enhanced window's Scene/root, change its StageStyle
-     * or replace its native window procedure.
+     * <p>NATIVE mode requires Windows 10/11 and JavaFX internal access. When JavaFX is on
+     * the module path, export {@code javafx.graphics/com.sun.javafx.stage} and
+     * {@code javafx.graphics/com.sun.javafx.tk} to the CwaFX module, or to {@code ALL-UNNAMED}
+     * when CwaFX runs on the classpath. Use {@link Window#show()} to display a NATIVE window.
      *
      * @param name          the window's bean name and saved-placement key
      * @param titleKey      the localization key for the initial Stage title
@@ -122,8 +112,6 @@ public class WindowCreator {
      * @param options       the non-null title bar configuration
      * @return the newly created, registered window; it is not yet shown
      * @throws NullPointerException          if {@code options} is {@code null}
-     * @throws IllegalArgumentException      if custom content is already attached, or CUSTOM mode
-     *                                       requests native caption or text colors
      * @throws UnsupportedOperationException if the mode or an explicit appearance feature is unsupported
      * @throws IllegalStateException         if called outside the FX thread, this creator is disposed,
      *                                       or required JavaFX internal access or native capability detection fails
@@ -131,14 +119,6 @@ public class WindowCreator {
     public Window create(String name, String titleKey, int defaultWidth, int defaultHeight, WindowOptions options) {
         Window.requireFxThread();
         java.util.Objects.requireNonNull(options, "options");
-        if (options.getTitleBarMode() != TitleBarMode.SYSTEM) {
-            getTitleBarCapabilities().validate(options.getTitleBarMode(), options.getAppearance());
-            new JavaFxWindowPeer(options.getTitleBarMode() == TitleBarMode.CUSTOM);
-        }
-        if (options.getTitleBarContent() != null
-            && (options.getTitleBarContent().getParent() != null || options.getTitleBarContent().getScene() != null)) {
-            throw new IllegalArgumentException("Title bar content must not already belong to a parent or scene.");
-        }
         if (disposed) throw new IllegalStateException("Window creator has been disposed.");
         WindowStatus saved = statusJson.containsKey(name)
             ? statusJson.getJSONObject(name).toBean(WindowStatus.class) : null;

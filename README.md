@@ -1,7 +1,7 @@
 # CwaFX
 
-CwaFX 是一个面向 JavaFX 21 的轻量级应用框架，提供组件扫描与依赖注入、FXML 视图、窗口辅助类、国际化、设置持久化、任务管理和快捷键事件等基础能力。项目使用
-Java 21。
+CwaFX 是一个面向 JavaFX 27.0.1.1 的轻量级应用框架，提供组件扫描与依赖注入、FXML 视图、窗口辅助类、国际化、设置持久化、任务管理和快捷键事件等基础能力。项目使用
+Java 25。
 
 ## 特性
 
@@ -11,7 +11,7 @@ Java 21。
 - 窗口级页面导航，支持页面参数、替换、返回栈和返回结果
 - 显式命令注册、可搜索命令面板和统一进程内调用，支持参数校验与后台执行
 - `WindowCreator`/`Window` 提供窗口、模态框、通知和默认样式支持
-- Windows 原生标题栏换肤和自定义标题栏，保留原生拖动、缩放与窗口交互
+- Windows 原生标题栏换肤，支持明暗、颜色与圆角偏好
 - 动态表单支持命名字段、批量回填与重置、跨字段校验及异步提交
 - `Tasks` 统一管理 JavaFX `Task`，提供可绑定的任务列表视图
 - `@Settings` 从 JSON 文件加载并在退出时保存设置
@@ -20,8 +20,8 @@ Java 21。
 
 ## 环境要求
 
-- JDK 21 或更高版本
-- JavaFX 21（`controls`、`fxml` 模块）
+- JDK 25 或更高版本
+- JavaFX 27.0.1.1（`controls`、`fxml` 模块）
 
 ## 安装
 
@@ -113,7 +113,7 @@ public class GreetingService {
 - [`docs/components-and-lifecycle.md`](docs/components-and-lifecycle.md)：Bean、注入、生命周期和事件注解
 - [`docs/forms.md`](docs/forms.md)：动态表单、校验、提交事件和 FXML 声明
 - [`docs/commands.md`](docs/commands.md)：命令注册、搜索面板、菜单/快捷键接入和进程内自动化
-- [`docs/window-title-bars.md`](docs/window-title-bars.md)：Windows 原生标题栏、自定义内容、平台能力和生命周期
+- [`docs/window-title-bars.md`](docs/window-title-bars.md)：Windows 原生标题栏换肤与 JavaFX 自定义标题栏迁移
 - [`docs/interface-and-tasks.md`](docs/interface-and-tasks.md)：窗口、FXML、模态框、通知和后台任务
 - [`docs/configuration-and-i18n.md`](docs/configuration-and-i18n.md)：`app.json`、设置文件、语言资源和快捷键
 

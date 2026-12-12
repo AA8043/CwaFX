@@ -9,7 +9,7 @@ import java.util.Set;
  * This describes OS support independently of JavaFX module access or native call success.
  * Unsupported explicit requests fail rather than silently falling back.
  *
- * <p>The current backend supports enhanced modes on Windows 10/11 and reports the
+ * <p>The current backend supports native appearance on Windows 10/11 and reports the
  * documented appearance features on Windows 11 build 22000 and later. Other platforms
  * support SYSTEM mode only. Obtain the current snapshot with
  * {@link WindowCreator#getTitleBarCapabilities()}.
@@ -82,8 +82,7 @@ public class TitleBarCapabilities {
     }
 
     /**
-     * Tests OS support for a native feature. A supported feature need not apply to every mode;
-     * for example, caption and text colors are valid only in NATIVE mode.
+     * Tests OS support for a native feature.
      *
      * @param feature the non-null feature to test
      * @return whether the OS supports the feature, subject to system settings and window state
@@ -94,9 +93,6 @@ public class TitleBarCapabilities {
 
     void validate(TitleBarMode mode, TitleBarAppearance appearance) {
         if (!supports(mode)) throw new UnsupportedOperationException("Title bar mode is unavailable: " + mode);
-        if (mode == TitleBarMode.CUSTOM && (appearance.getCaptionColor() != null || appearance.getTextColor() != null)) {
-            throw new IllegalArgumentException("Style CUSTOM caption/text with CSS; native colors only apply to NATIVE mode.");
-        }
         if (appearance.getTheme() != TitleBarAppearance.Theme.SYSTEM) require(Feature.THEME);
         if (appearance.getCaptionColor() != null) require(Feature.CAPTION_COLOR);
         if (appearance.getTextColor() != null) require(Feature.TEXT_COLOR);
