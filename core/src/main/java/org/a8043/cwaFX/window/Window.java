@@ -1,25 +1,19 @@
 package org.a8043.cwaFX.window;
 
 import animatefx.animation.*;
-import cn.hutool.core.util.ReflectUtil;
 import javafx.animation.*;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
-import javafx.collections.ListChangeListener;
-import javafx.collections.ObservableList;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
+import javafx.scene.control.Label;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
-import javafx.scene.shape.Rectangle;
 import javafx.scene.text.Font;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -29,6 +23,7 @@ import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.commands.CommandContext;
 import org.a8043.cwaFX.commands.CommandPalette;
 import org.a8043.cwaFX.commands.CommandRegistry;
+import org.a8043.cwaFX.components.MaterialButton;
 import org.a8043.cwaFX.events.KeyPressEvent;
 import org.a8043.cwaFX.keyMapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
@@ -36,7 +31,6 @@ import org.a8043.cwaFX.navigation.WindowNavigation;
 
 import java.util.*;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 @Bean(single = false)
 public class Window {
@@ -132,7 +126,6 @@ public class Window {
         listenerCleanup.add(() -> scene.removeEventHandler(KeyEvent.KEY_PRESSED, keyHandler));
 
         updateStyle();
-        setup(pane);
     }
 
     private boolean recordGeometry() {
@@ -358,7 +351,7 @@ public class Window {
         VBox modal = new VBox();
         modal.getStyleClass().add("modal");
 
-        Button closeButton = new Button("×");
+        MaterialButton closeButton = new MaterialButton("×");
         closeButton.getStyleClass().add("modal-close-button");
 
         Label titleLabel = new Label(name);
@@ -485,7 +478,7 @@ public class Window {
         Label label = new Label(text);
         label.setWrapText(true);
         label.setFont(new Font(12));
-        Button button = new Button(I18n.get("modal.ok"));
+        MaterialButton button = new MaterialButton(I18n.get("modal.ok"));
         VBox box = new VBox(label, button);
         box.setAlignment(Pos.CENTER);
         ModalController<VBox> modalController = showModal(I18n.get("modal.info"), box);
@@ -508,7 +501,7 @@ public class Window {
         NotificationController controller = new NotificationController(this, card, location, timer);
         notifications.add(controller);
 
-        Button closeButton = (Button) card.getProperties().get("closeButton");
+        MaterialButton closeButton = (MaterialButton) card.getProperties().get("closeButton");
         closeButton.setOnAction(e -> controller.close());
 
         if (timer != null) {
@@ -565,7 +558,7 @@ public class Window {
         Label titleLabel = new Label(title);
         titleLabel.getStyleClass().add("notification-title");
 
-        Button closeButton = new Button("×");
+        MaterialButton closeButton = new MaterialButton("×");
         closeButton.getStyleClass().add("modal-close-button");
 
         Region spacer = new Region();
@@ -628,60 +621,5 @@ public class Window {
             case TOP_CENTER -> new FadeOutUp(node);
             case BOTTOM_CENTER -> new FadeOutDown(node);
         };
-    }
-
-    private static void setup(Node node) {
-        Function<ObservableList<Node>, Void> setupAndListen = list -> {
-            list.forEach(Window::setup);
-            list.addListener((ListChangeListener<Node>) change -> {
-                while (change.next()) {
-                    if (change.wasAdded()) {
-                        change.getAddedSubList().forEach(Window::setup);
-                    }
-                }
-            });
-            return null;
-        };
-
-        Function<TabPane, Void> setupTabPane = pane -> {
-            pane.getTabs().forEach(tab -> setup(tab.getContent()));
-            pane.getTabs().addListener((ListChangeListener<Tab>) change -> {
-                while (change.next()) {
-                    if (change.wasAdded()) {
-                        change.getAddedSubList().forEach(tab -> setup(tab.getContent()));
-                    }
-                }
-            });
-            return null;
-        };
-
-        if (node instanceof TabPane pane) {
-            setupTabPane.apply(pane);
-        } else if (node instanceof SplitPane pane) {
-            setupAndListen.apply(pane.getItems());
-        } else if (node instanceof Pane pane) {
-            setupAndListen.apply(pane.getChildren());
-        }
-
-        if (node instanceof Button button) {
-            ObservableList<Node> children = ReflectUtil.invoke(button, "getChildren");
-            button.setOnMousePressed(event -> {
-                Circle ripple = new Circle(event.getX(), event.getY(), 0, Color.WHITE);
-                ripple.setOpacity(0.5);
-                Rectangle clip = new Rectangle(button.getWidth(), button.getHeight());
-                clip.setArcWidth(10);
-                clip.setArcHeight(10);
-                button.setClip(clip);
-                children.add(ripple);
-                Timeline timeline = new Timeline(new KeyFrame(Duration.ZERO,
-                    new KeyValue(ripple.radiusProperty(), 0),
-                    new KeyValue(ripple.opacityProperty(), 0.6)),
-                    new KeyFrame(Duration.millis(300), new KeyValue(ripple.radiusProperty(), Math.sqrt(
-                        Math.pow(button.getWidth(), 2) + Math.pow(button.getHeight(), 2))),
-                        new KeyValue(ripple.opacityProperty(), 0)));
-                timeline.setOnFinished(e -> children.remove(ripple));
-                timeline.play();
-            });
-        }
     }
 }

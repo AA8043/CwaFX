@@ -5,11 +5,19 @@ import javafx.collections.ListChangeListener;
 import javafx.event.EventHandler;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
-import javafx.scene.input.*;
-import javafx.scene.layout.*;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
 import org.a8043.cwaFX.I18n;
+import org.a8043.cwaFX.components.MaterialButton;
 
-import java.util.*;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Embeddable shortcut settings. Construct, use and close on FX. Changes apply immediately;
@@ -22,10 +30,10 @@ public final class KeyMappingsEditor extends VBox implements AutoCloseable {
     private final Label conflicts = new Label();
     private final Label policy = new Label(I18n.get("keys.policy"));
     private final TextField input = new TextField();
-    private final Button record = new Button(I18n.get("keys.record"));
-    private final Button apply = new Button(I18n.get("keys.use"));
-    private final Button reset = new Button(I18n.get("keys.reset"));
-    private final Button resetAll = new Button(I18n.get("keys.resetAll"));
+    private final MaterialButton record = new MaterialButton(I18n.get("keys.record"));
+    private final MaterialButton apply = new MaterialButton(I18n.get("keys.use"));
+    private final MaterialButton reset = new MaterialButton(I18n.get("keys.reset"));
+    private final MaterialButton resetAll = new MaterialButton(I18n.get("keys.resetAll"));
     private final CheckBox confirm = new CheckBox(I18n.get("keys.confirm"));
     private boolean closed;
     private final ListChangeListener<KeyMapping> changed = change -> refresh();

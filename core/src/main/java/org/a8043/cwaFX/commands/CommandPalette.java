@@ -10,6 +10,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import org.a8043.cwaFX.I18n;
+import org.a8043.cwaFX.components.MaterialButton;
 
 import java.util.*;
 import java.util.function.Supplier;
@@ -24,9 +25,9 @@ public final class CommandPalette extends VBox implements AutoCloseable {
     private final ScrollPane fieldsScroll = new ScrollPane(fields);
     private final Label heading = new Label();
     private final Label status = new Label();
-    private final Button execute = new Button(I18n.get("command.run"));
-    private final Button back = new Button(I18n.get("command.back"));
-    private final Button cancel = new Button(I18n.get("command.cancel"));
+    private final MaterialButton execute = new MaterialButton(I18n.get("command.run"));
+    private final MaterialButton back = new MaterialButton(I18n.get("command.back"));
+    private final MaterialButton cancel = new MaterialButton(I18n.get("command.cancel"));
     private final ProgressIndicator progress = new ProgressIndicator();
     private final Map<String, Editor> editors = new LinkedHashMap<>();
     private final InvalidationListener registryChanged = observable -> refresh();

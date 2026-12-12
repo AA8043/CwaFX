@@ -13,17 +13,16 @@ import javafx.concurrent.Worker;
 import javafx.event.EventHandler;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
-import javafx.scene.layout.StackPane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.a8043.cwaFX.CwaPlatform;
 import org.a8043.cwaFX.I18n;
-import org.a8043.cwaFX.components.MaterialSpinner;
+import org.a8043.cwaFX.components.MaterialButton;
 import org.a8043.cwaFX.components.MaterialTextField;
 import org.a8043.cwaFX.tasks.Tasks;
 
@@ -45,13 +44,10 @@ public class Form extends VBox {
     private final Map<FormItem, RenderedItem> renderedItems = new IdentityHashMap<>();
     private final Map<FormItem, Object> initialValues = new IdentityHashMap<>();
     @Getter
-    private final Button submitButton = new Button();
+    private final MaterialButton submitButton = new MaterialButton();
     @Getter
-    private final Button cancelButton = new Button();
+    private final MaterialButton cancelButton = new MaterialButton();
     private final Label formError = new Label();
-    private final MaterialSpinner spinner = new MaterialSpinner(18);
-    private Node idleGraphic;
-    private boolean showingBusy;
     private final ReadOnlyBooleanWrapper submitting = new ReadOnlyBooleanWrapper(this, "submitting", false);
     private final ReadOnlyObjectWrapper<FormSubmitResult> lastResult =
         new ReadOnlyObjectWrapper<>(this, "lastResult");
@@ -86,7 +82,6 @@ public class Form extends VBox {
         cancelButton.getStyleClass().add("form-cancel-button");
         cancelButton.setText(resolve("form.submit.cancel"));
         cancelButton.setOnAction(event -> cancelSubmit());
-        spinner.setRunning(false);
         submitting.addListener(observable -> refreshChildren());
         onSubmit.addListener(observable -> setEventHandler(FormSubmitEvent.FORM_SUBMIT, getOnSubmit()));
         submitTextKey.addListener(observable -> updateSubmitButtonText());
@@ -437,12 +432,7 @@ public class Form extends VBox {
 
     private void refreshChildren() {
         boolean busy = isSubmitting() && getAsyncSubmitHandler() != null;
-        if (busy != showingBusy) {
-            if (busy) { idleGraphic = submitButton.getGraphic(); submitButton.setGraphic(spinner); }
-            else { submitButton.setGraphic(idleGraphic); idleGraphic = null; }
-            showingBusy = busy;
-            spinner.setRunning(busy);
-        }
+        submitButton.setLoading(busy);
         List<Node> children = new ArrayList<>();
         for (FormItem item : items) {
             RenderedItem rendered = renderedItems.get(item);

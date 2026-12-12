@@ -17,6 +17,62 @@ public class MainController {
 
 框架会把该 Bean 作为 controller。FXML 中的资源由 `I18n` 当前语言包提供。
 
+## MaterialButton 按钮
+
+`MaterialButton` 基于 JavaFX `Labeled`，提供与 Button 对应的文字、图标、字体、对齐、Tooltip、
+`onAction`、`fire()`、`arm()`、`disarm()`、默认按钮和取消按钮接口。支持鼠标、键盘、助记键、无障碍激活及 FXML。
+组件使用 `button` 和 `material-button` 样式类，默认主题中的按钮和业务样式可直接应用。
+
+```java
+MaterialButton save = new MaterialButton("保存");
+save.
+
+setDefaultButton(true);
+save.
+
+setOnAction(event ->
+
+saveDocument());
+    save.
+
+loadingProperty().
+
+bind(saving);
+save.
+
+setRippleColor(Color.WHITE);
+save.
+
+setRippleDuration(Duration.millis(300));
+    save.
+
+setRippleEnabled(true);
+```
+
+`loading` 默认为 `false`。加载期间居中显示 `MaterialSpinner`，隐藏文字和图标，并按正常内容计算尺寸。
+加载期间设置或绑定的新文字、图标会在加载结束后显示。鼠标、键盘、助记键、无障碍激活及 `fire()`
+均受加载状态控制，避免重复触发。调用方通过 `disableProperty()` 管理禁用状态，加载样式使用 `:loading`。
+Form 异步提交期间使用该加载状态，取消按钮仍可请求取消任务。
+
+水波纹默认开启，颜色为白色，时长为 300ms。可通过属性绑定或 CSS 配置。
+时长为零、负数、无限或未知值时跳过水波纹，`null` 时长也跳过动画。
+
+```css
+.material-button {
+    -fx-ripple-enabled: true;
+    -fx-ripple-color: white;
+    -fx-ripple-duration: 300ms;
+}
+```
+
+```xml
+<?import org.a8043.cwaFX.components.MaterialButton?>
+<MaterialButton text="保存" defaultButton="true" loading="false" onAction="#save"/>
+```
+
+框架中的按钮均使用 `MaterialButton`。`Form.getSubmitButton()` 和 `getCancelButton()` 返回该类型，
+接收这些返回值的变量和 FXML 控制器字段应使用 `MaterialButton` 或适用的父类型。
+
 ## MaterialSwitch 开关
 
 `MaterialSwitch` 与 `MaterialSpinner` 一样直接继承 `Region`，无需额外样式表即可使用。

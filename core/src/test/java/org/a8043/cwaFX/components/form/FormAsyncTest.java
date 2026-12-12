@@ -15,12 +15,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.util.Map;
-import java.util.concurrent.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.a8043.cwaFX.components.form.FormTestSupport.*;
-import static org.a8043.cwaFX.components.form.FormValuesTest.*;
+import static org.a8043.cwaFX.components.form.FormValuesTest.message;
+import static org.a8043.cwaFX.components.form.FormValuesTest.named;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Timeout(20)
@@ -52,7 +56,7 @@ class FormAsyncTest {
                 assertTrue(form.isSubmitting());
                 assertTrue(form.getSubmitButton().isDisabled());
                 assertTrue(form.getItems().getFirst().getControl().isDisabled());
-                assertNotNull(form.getSubmitButton().getGraphic());
+                assertTrue(form.getSubmitButton().isLoading());
                 assertTrue(form.getChildren().contains(form.getCancelButton()));
                 assertThrows(IllegalStateException.class, form::reset);
                 assertThrows(IllegalStateException.class, () -> form.setValues(Map.of("name", "changed")));
@@ -70,7 +74,7 @@ class FormAsyncTest {
                 assertFalse(form.isSubmitting());
                 assertFalse(form.getItems().getFirst().getControl().isDisabled());
                 assertFalse(form.getSubmitButton().isDisabled());
-                assertNull(form.getSubmitButton().getGraphic());
+                assertFalse(form.getSubmitButton().isLoading());
                 assertFalse(form.getChildren().contains(form.getCancelButton()));
                 assertEquals("Ada", form.snapshot().getValue("name"));
                 assertEquals(1, succeeded.get());

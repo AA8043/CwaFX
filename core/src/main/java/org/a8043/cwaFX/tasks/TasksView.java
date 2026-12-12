@@ -3,9 +3,13 @@ package org.a8043.cwaFX.tasks;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.geometry.Pos;
-import javafx.scene.control.*;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import org.a8043.cwaFX.components.MaterialButton;
 
 /**
  * A view that displays a list of tasks.
@@ -37,7 +41,7 @@ public class TasksView extends ListView<Task<?>> {
                     textProperty().bind(task.titleProperty());
                 }},
                 progressBar,
-                new Button("x") {{
+                new MaterialButton("x") {{
                     getStyleClass().add("cancel-task-button");
                     setOnAction(e -> task.cancel());
                 }}

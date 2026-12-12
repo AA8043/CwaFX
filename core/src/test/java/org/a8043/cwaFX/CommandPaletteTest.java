@@ -2,11 +2,15 @@ package org.a8043.cwaFX;
 
 import javafx.scene.Node;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
-import javafx.scene.layout.StackPane;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.StackPane;
 import org.a8043.cwaFX.commands.*;
+import org.a8043.cwaFX.components.MaterialButton;
 import org.a8043.cwaFX.window.WindowCreator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -14,9 +18,14 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.util.*;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.*;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.a8043.cwaFX.CommandTestSupport.*;
 import static org.a8043.cwaFX.commands.CommandParameter.Type.*;
@@ -303,6 +312,9 @@ class CommandPaletteTest {
     private static TextField search(CommandPalette palette) { return (TextField) palette.lookup("#command-search"); }
     @SuppressWarnings("unchecked")
     private static ListView<CommandDescriptor> list(CommandPalette palette) { return (ListView<CommandDescriptor>) palette.lookup("#command-list"); }
-    private static Button run(CommandPalette palette) { return (Button) palette.lookup("#command-execute"); }
+
+    private static MaterialButton run(CommandPalette palette) {
+        return (MaterialButton) palette.lookup("#command-execute");
+    }
     private static Label status(CommandPalette palette) { return (Label) palette.lookup("#command-status"); }
 }

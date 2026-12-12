@@ -1,17 +1,26 @@
 package org.a8043.cwaFX;
 
-import javafx.scene.*;
+import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.*;
-import javafx.scene.input.*;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
+import org.a8043.cwaFX.components.MaterialButton;
 import org.a8043.cwaFX.events.KeyPressEvent;
-import org.a8043.cwaFX.keyMapping.*;
+import org.a8043.cwaFX.keyMapping.KeyMapping;
+import org.a8043.cwaFX.keyMapping.KeyMappings;
+import org.a8043.cwaFX.keyMapping.KeyMappingsEditor;
 import org.a8043.cwaFX.window.WindowCreator;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.util.*;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.a8043.cwaFX.CommandTestSupport.*;
@@ -142,7 +151,10 @@ class KeyMappingsEditorTest {
         target.fireEvent(new KeyEvent(type, "", "", code, false, ctrl, false, false));
     }
     private static TextField input(KeyMappingsEditor editor) { return (TextField) editor.lookup("#keys-input"); }
-    private static Button button(KeyMappingsEditor editor, String name) { return (Button) editor.lookup("#keys-" + name); }
+
+    private static MaterialButton button(KeyMappingsEditor editor, String name) {
+        return (MaterialButton) editor.lookup("#keys-" + name);
+    }
     @SuppressWarnings("unchecked")
     private static ListView<KeyMapping> list(KeyMappingsEditor editor) {
         return (ListView<KeyMapping>) editor.lookup("#keys-list");

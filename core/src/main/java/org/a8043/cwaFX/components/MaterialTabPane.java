@@ -10,7 +10,6 @@ import javafx.collections.ObservableList;
 import javafx.css.PseudoClass;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
-import javafx.scene.control.Button;
 import javafx.scene.control.Tab;
 import javafx.scene.layout.*;
 import javafx.scene.shape.Rectangle;
@@ -30,7 +29,7 @@ public class MaterialTabPane extends VBox {
     private final StackPane contentArea = new StackPane();
 
     private final Rectangle indicator = new Rectangle();
-    private final Map<Tab, Button> tabButtonMap = new HashMap<>();
+    private final Map<Tab, MaterialButton> tabButtonMap = new HashMap<>();
 
     private static final Interpolator M3_EASING = Interpolator.SPLINE(0.2, 0.0, 0.0, 1.0);
     private Timeline indicatorTimeline;
@@ -85,7 +84,7 @@ public class MaterialTabPane extends VBox {
                 }
                 if (c.wasRemoved()) {
                     for (Tab tab : c.getRemoved()) {
-                        Button btn = tabButtonMap.remove(tab);
+                        MaterialButton btn = tabButtonMap.remove(tab);
                         if (btn != null) tabBox.getChildren().remove(btn);
                         if (tab == getSelectedTab()) {
                             int index = Math.min(Math.max(0, c.getFrom()), tabs.size() - 1);
@@ -104,12 +103,12 @@ public class MaterialTabPane extends VBox {
 
         selectedTab.addListener((obs, oldTab, newTab) -> {
             if (oldTab != null) {
-                Button oldBtn = tabButtonMap.get(oldTab);
+                MaterialButton oldBtn = tabButtonMap.get(oldTab);
                 if (oldBtn != null)
                     oldBtn.pseudoClassStateChanged(PseudoClass.getPseudoClass("selected"), false);
             }
             if (newTab != null) {
-                Button newBtn = tabButtonMap.get(newTab);
+                MaterialButton newBtn = tabButtonMap.get(newTab);
                 if (newBtn != null) {
                     newBtn.pseudoClassStateChanged(PseudoClass.getPseudoClass("selected"), true);
                     animateIndicatorTo(newBtn, true);
@@ -123,7 +122,7 @@ public class MaterialTabPane extends VBox {
     }
 
     private void createTabButton(Tab tab) {
-        Button btn = new Button();
+        MaterialButton btn = new MaterialButton();
         btn.getStyleClass().add("material-tab-button");
         btn.textProperty().bind(tab.textProperty());
         btn.graphicProperty().bind(tab.graphicProperty());
@@ -142,7 +141,7 @@ public class MaterialTabPane extends VBox {
         }
     }
 
-    private void animateIndicatorTo(Button targetBtn, boolean animate) {
+    private void animateIndicatorTo(MaterialButton targetBtn, boolean animate) {
         if (targetBtn == null) return;
         indicator.setVisible(true);
 
@@ -199,14 +198,14 @@ public class MaterialTabPane extends VBox {
         }
         this.selectedTab.set(tab);
         if (tab != null) {
-            Button button = tabButtonMap.get(tab);
+            MaterialButton button = tabButtonMap.get(tab);
             if (button != null) animateIndicatorTo(button, animate);
         }
     }
 
     private void syncSelectedTab() {
         Tab selected = getSelectedTab();
-        for (Map.Entry<Tab, Button> entry : tabButtonMap.entrySet()) {
+        for (Map.Entry<Tab, MaterialButton> entry : tabButtonMap.entrySet()) {
             entry.getValue().pseudoClassStateChanged(PseudoClass.getPseudoClass("selected"), entry.getKey() == selected);
         }
         if (selected == null) {

@@ -2,10 +2,10 @@ package org.a8043.cwaFX.window;
 
 import animatefx.animation.AnimationFX;
 import javafx.animation.PauseTransition;
-import javafx.scene.control.Button;
 import javafx.scene.layout.Region;
 import lombok.Getter;
 import lombok.Setter;
+import org.a8043.cwaFX.components.MaterialButton;
 
 public class NotificationController {
     private Window window;
@@ -80,7 +80,7 @@ public class NotificationController {
         finished = true;
         stopTimer();
         stopAnimation();
-        ((Button) node.getProperties().get("closeButton")).setOnAction(null);
+        ((MaterialButton) node.getProperties().get("closeButton")).setOnAction(null);
         window.forgetNotification(this);
         window = null;
     }
