@@ -71,17 +71,15 @@ dependencies {
 
     api("io.github.typhon0:AnimateFX:1.3.0")
 
+    val log4jVersion = "2.26.1"
     api("org.slf4j:slf4j-api:2.0.18")
-    api("org.apache.logging.log4j:log4j-core:2.26.0")
-    api("org.apache.logging.log4j:log4j-slf4j2-impl:2.26.0")
+    api("org.apache.logging.log4j:log4j-core:$log4jVersion")
+    api("org.apache.logging.log4j:log4j-slf4j2-impl:$log4jVersion")
 
     val hutoolVersion = "5.8.40"
     api("cn.hutool:hutool-core:$hutoolVersion")
     api("cn.hutool:hutool-json:$hutoolVersion")
     api("cn.hutool:hutool-extra:$hutoolVersion")
-
-    implementation("com.google.auto.service:auto-service:1.1.1")
-    annotationProcessor("com.google.auto.service:auto-service:1.1.1")
 }
 
 tasks.test {

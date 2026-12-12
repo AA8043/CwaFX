@@ -1,5 +1,4 @@
 rootProject.name = "cwafx"
 
 include("core")
-
 include("annotation-processor")
