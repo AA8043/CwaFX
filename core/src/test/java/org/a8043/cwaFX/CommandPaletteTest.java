@@ -11,6 +11,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import org.a8043.cwaFX.commands.*;
 import org.a8043.cwaFX.components.MaterialButton;
+import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.window.WindowCreator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 import static org.a8043.cwaFX.CommandTestSupport.*;
 import static org.a8043.cwaFX.commands.CommandParameter.Type.*;
@@ -40,18 +42,18 @@ class CommandPaletteTest {
         try (var fixture = fixture(directory)) {
             onFx(() -> {
                 var registry = fixture.registry();
-                registry.register(CommandDefinition.builder("a", "Zebra").description("opening a page").handler((c, a) -> null));
-                registry.register(CommandDefinition.builder("b", "Open settings").handler((c, a) -> null));
-                registry.register(CommandDefinition.builder("c", "About").keywords("help", "version").handler((c, a) -> null));
+                registry.register(CommandDefinition.builder("a", "Zebra").description("opening a page").handler((_, _) -> null));
+                registry.register(CommandDefinition.builder("b", "Open settings").handler((_, _) -> null));
+                registry.register(CommandDefinition.builder("c", "About").keywords("help", "version").handler((_, _) -> null));
                 try (var palette = palette(registry)) {
                     search(palette).setText("OPEN");
-                    assertEquals(List.of("b", "a"), list(palette).getItems().stream().map(CommandDescriptor::id).toList());
+                    assertEquals(List.of("b", "a"), list(palette).getItems().stream().map(CommandDescriptor::getId).toList());
                     key(search(palette), KeyCode.DOWN);
-                    assertEquals("a", list(palette).getSelectionModel().getSelectedItem().id());
+                    assertEquals("a", list(palette).getSelectionModel().getSelectedItem().getId());
                     key(search(palette), KeyCode.UP);
-                    assertEquals("b", list(palette).getSelectionModel().getSelectedItem().id());
+                    assertEquals("b", list(palette).getSelectionModel().getSelectedItem().getId());
                     search(palette).setText("VERSION");
-                    assertEquals("c", list(palette).getItems().getFirst().id());
+                    assertEquals("c", list(palette).getItems().getFirst().getId());
                     search(palette).setText("missing");
                     assertTrue(list(palette).getItems().isEmpty());
                     assertTrue(run(palette).isDisabled());
@@ -67,10 +69,13 @@ class CommandPaletteTest {
             onFx(() -> {
                 AtomicReference<Map<String, Object>> received = new AtomicReference<>();
                 fixture.registry().register(CommandDefinition.builder("edit", "Edit")
-                    .parameters(CommandParameter.required("count", "Count", INTEGER),
+                    .parameters(CommandParameter.getRequired("count", "Count", INTEGER),
                         new CommandParameter("mode", "Mode", ENUM, true, "fast", List.of("fast", "slow")),
                         CommandParameter.optional("flag", "Flag", BOOLEAN, false))
-                    .handler((context, args) -> { received.set(args); throw new IllegalStateException("business failure"); }));
+                    .handler((_, args) -> {
+                        received.set(args);
+                        throw new IllegalStateException("business failure");
+                    }));
                 try (var palette = palette(fixture.registry())) {
                     key(search(palette), KeyCode.ENTER);
                     var count = (TextField) palette.lookup("#command-argument-count");
@@ -102,8 +107,11 @@ class CommandPaletteTest {
                 AtomicReference<String> received = new AtomicReference<>();
                 AtomicInteger dismiss = new AtomicInteger();
                 fixture.registry().register(CommandDefinition.builder("confirm", "Confirm")
-                    .parameters(CommandParameter.required("text", "Text", STRING))
-                    .requiresConfirmation().handler((context, args) -> { received.set((String) args.get("text")); return null; }));
+                    .parameters(CommandParameter.getRequired("text", "Text", STRING))
+                    .requiresConfirmation().handler((_, args) -> {
+                        received.set((String) args.get("text"));
+                        return null;
+                    }));
                 try (var palette = palette(fixture.registry())) {
                     palette.setOnCloseRequest(dismiss::incrementAndGet);
                     key(search(palette), KeyCode.ENTER);
@@ -128,7 +136,7 @@ class CommandPaletteTest {
             onFx(() -> {
                 AtomicBoolean enabled = new AtomicBoolean(false);
                 fixture.registry().register(CommandDefinition.builder("state", "State")
-                    .availableWhen(context -> enabled.get()).handler((context, args) -> fail("Unavailable command ran")));
+                    .availableWhen(_ -> enabled.get()).handler((_, _) -> fail("Unavailable command ran")));
                 var palette = palette(fixture.registry());
                 assertEquals(1, list(palette).getItems().size());
                 assertTrue(run(palette).isDisabled());
@@ -151,7 +159,7 @@ class CommandPaletteTest {
         try (var fixture = fixture(directory)) {
             onFx(() -> {
                 var definition = CommandDefinition.builder("replace", "Original action").requiresConfirmation()
-                    .handler((context, args) -> fail("An obsolete confirmation must not execute"));
+                    .handler((_, _) -> fail("An obsolete confirmation must not execute"));
                 fixture.registry().register(definition);
                 try (var palette = palette(fixture.registry())) {
                     key(search(palette), KeyCode.ENTER);
@@ -174,7 +182,7 @@ class CommandPaletteTest {
             CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1), finished = new CountDownLatch(1);
             AtomicInteger calls = new AtomicInteger(), dismiss = new AtomicInteger();
             var palette = onFx(() -> {
-                fixture.registry().register(CommandDefinition.builder("work", "Work").background().handler((context, args) -> {
+                fixture.registry().register(CommandDefinition.builder("work", "Work").background().handler((_, _) -> {
                     calls.incrementAndGet();
                     started.countDown();
                     assertTrue(release.await(5, TimeUnit.SECONDS));
@@ -212,8 +220,11 @@ class CommandPaletteTest {
             onFx(() -> {
                 AtomicReference<String> target = new AtomicReference<>();
                 fixture.registry().register(CommandDefinition.builder("window", "Window")
-                    .availableWhen(context -> context.window() != null)
-                    .handler((context, args) -> { target.set(context.window().getName()); return null; }));
+                    .availableWhen(context -> context.getWindow() != null)
+                    .handler((context, _) -> {
+                        target.set(context.getWindow().getName());
+                        return null;
+                    }));
                 var first = fixture.windows().create("first", "modal.info", 640, 480);
                 var second = fixture.windows().create("second", "modal.info", 640, 480);
                 assertNull(first.getPane().lookup(".command-palette"));
@@ -239,11 +250,11 @@ class CommandPaletteTest {
     @Test void longParameterFormsScrollInsideSmallLightAndDarkLayouts() throws Exception {
         try (var fixture = fixture(directory)) {
             onFx(() -> {
-                CommandParameter[] parameters = java.util.stream.IntStream.range(0, 12)
-                    .mapToObj(index -> CommandParameter.required("field" + index, "Field " + index, STRING))
+                CommandParameter[] parameters = IntStream.range(0, 12)
+                    .mapToObj(index -> CommandParameter.getRequired("field" + index, "Field " + index, STRING))
                     .toArray(CommandParameter[]::new);
                 fixture.registry().register(CommandDefinition.builder("form", "Long form")
-                    .parameters(parameters).handler((context, args) -> null));
+                    .parameters(parameters).handler((_, _) -> null));
                 for (String style : List.of(WindowCreator.LIGHT_STYLE, WindowCreator.DARK_STYLE)) {
                     try (var palette = new CommandPalette(fixture.registry(), CommandContext.EMPTY)) {
                         StackPane root = new StackPane(palette);
@@ -268,7 +279,7 @@ class CommandPaletteTest {
             CompletableFuture<Void> closed = new CompletableFuture<>();
             var controller = onFx(() -> {
                 var input = new TextField("Original input");
-                fixture.app().getContext().getBean(org.a8043.cwaFX.navigation.PageRegistry.class, "PageRegistry")
+                fixture.app().getContext().getBean(PageRegistry.class, "PageRegistry")
                     .register("input", input, null);
                 var window = fixture.windows().create("focus", "modal.info", 640, 480);
                 window.navigate("input", null);

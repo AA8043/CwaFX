@@ -3,9 +3,9 @@ package org.a8043.cwaFX.components.form;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Modifier;
+import java.time.LocalDate;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class FormItemTest {
     @Test
@@ -17,7 +17,7 @@ class FormItemTest {
         assertEquals(String.class, new ComboBoxFormItem().getValueType());
         assertEquals(Double.class, new NumberFormItem().getValueType());
         assertEquals(Boolean.class, new CheckBoxFormItem().getValueType());
-        assertEquals(java.time.LocalDate.class, new DateFormItem().getValueType());
+        assertEquals(LocalDate.class, new DateFormItem().getValueType());
     }
 
     @Test
@@ -27,7 +27,7 @@ class FormItemTest {
         assertEquals("", item.getLabelKey());
         assertEquals("", item.getHelperTextKey());
         assertEquals(String.class, item.getValueType());
-        assertEquals(false, item.isRequired());
+        assertFalse(item.isRequired());
         assertEquals(FormItem.DEFAULT_REQUIRED_MESSAGE_KEY, item.getRequiredMessageKey());
     }
 

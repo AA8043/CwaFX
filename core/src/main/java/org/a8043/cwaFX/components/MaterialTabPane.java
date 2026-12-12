@@ -52,9 +52,8 @@ public class MaterialTabPane extends VBox {
 
         tabHeaderPane.getChildren().addAll(tabBox, indicator);
 
-        tabBox.heightProperty().addListener((obs, oldV, newV) -> {
-            indicator.setLayoutY(newV.doubleValue() - indicator.getHeight());
-        });
+        tabBox.heightProperty().addListener((_, _, newV) ->
+            indicator.setLayoutY(newV.doubleValue() - indicator.getHeight()));
 
         headerBar.getStyleClass().add("tab-header-bar");
         headerBar.setLeft(leadingBox);
@@ -77,7 +76,7 @@ public class MaterialTabPane extends VBox {
                 if (c.wasAdded()) {
                     for (Tab tab : c.getAddedSubList()) {
                         createTabButton(tab);
-                        tab.contentProperty().addListener((obs, oldContent, newContent) -> {
+                        tab.contentProperty().addListener((_, _, newContent) -> {
                             if (tab == getSelectedTab()) updateContent(newContent);
                         });
                     }
@@ -101,7 +100,7 @@ public class MaterialTabPane extends VBox {
             syncSelectedTab();
         });
 
-        selectedTab.addListener((obs, oldTab, newTab) -> {
+        selectedTab.addListener((_, oldTab, newTab) -> {
             if (oldTab != null) {
                 MaterialButton oldBtn = tabButtonMap.get(oldTab);
                 if (oldBtn != null)
@@ -127,11 +126,11 @@ public class MaterialTabPane extends VBox {
         btn.textProperty().bind(tab.textProperty());
         btn.graphicProperty().bind(tab.graphicProperty());
 
-        btn.setOnAction(e -> selectTab(tab, true));
+        btn.setOnAction(_ -> selectTab(tab, true));
 
         tabButtonMap.put(tab, btn);
         tabBox.getChildren().add(btn);
-        btn.widthProperty().addListener((obs, oldWidth, newWidth) -> {
+        btn.widthProperty().addListener((_, _, newWidth) -> {
             if (newWidth.doubleValue() > 0 && tab == getSelectedTab()) animateIndicatorTo(btn, false);
         });
 

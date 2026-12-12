@@ -1,33 +1,23 @@
 package org.a8043.cwaFX.components.form;
 
 import javafx.application.Platform;
+import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.DatePicker;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
+import javafx.scene.control.*;
 import org.a8043.cwaFX.components.MaterialTextField;
 import org.a8043.cwaFX.components.form.custom.CustomFormItem;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class FormTest {
     @BeforeAll
@@ -104,7 +94,7 @@ class FormTest {
             FxmlController controller = loader.getController();
 
             assertEquals(2, form.getItems().size());
-            MaterialTextField username = (MaterialTextField) form.getItems().get(0).getControl();
+            MaterialTextField username = (MaterialTextField) form.getItems().getFirst().getControl();
             username.setText("Ada");
             assertTrue(form.submit());
             assertNotNull(controller.event);
@@ -141,7 +131,7 @@ class FormTest {
             assertEquals("updated", field.getLabelText());
             assertEquals("help", field.getHelperText());
             assertTrue(field.isError());
-            assertTrue(field.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("mtf-error")));
+            assertTrue(field.getPseudoClassStates().contains(PseudoClass.getPseudoClass("mtf-error")));
             assertEquals(MaterialTextField.Type.NORMAL, field.getType());
             return null;
         });
@@ -165,8 +155,8 @@ class FormTest {
             ((ComboBox<String>) choice.getControl()).setValue("two");
             ((DatePicker) date.getControl()).setValue(LocalDate.of(2026, 8, 8));
             assertFalse(form.submit());
-            assertTrue(((CheckBox) accepted.getControl()).getPseudoClassStates()
-                .contains(javafx.css.PseudoClass.getPseudoClass("form-error")));
+            assertTrue(accepted.getControl().getPseudoClassStates()
+                .contains(PseudoClass.getPseudoClass("form-error")));
 
             ((CheckBox) accepted.getControl()).setSelected(true);
             assertTrue(form.submit());
@@ -192,7 +182,7 @@ class FormTest {
             form.getItems().remove(text);
             assertNull(text.getControl());
             assertEquals(1, form.getChildren().size());
-            assertEquals(form.getSubmitButton(), form.getChildren().get(0));
+            assertEquals(form.getSubmitButton(), form.getChildren().getFirst());
             return null;
         });
     }
@@ -235,7 +225,7 @@ class FormTest {
 
             ComboBox<String> rebuiltControl = (ComboBox<String>) item.getControl();
             assertNotSame(originalControl, rebuiltControl);
-            assertEquals(java.util.List.of("one", "two"), rebuiltControl.getItems());
+            assertEquals(List.of("one", "two"), rebuiltControl.getItems());
             assertEquals("one", rebuiltControl.getValue());
             return null;
         });

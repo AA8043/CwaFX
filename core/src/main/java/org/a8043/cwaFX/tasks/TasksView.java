@@ -17,7 +17,7 @@ import org.a8043.cwaFX.components.MaterialButton;
 public class TasksView extends ListView<Task<?>> {
     public TasksView(ObservableList<Task<?>> tasks) {
         super(tasks);
-        setCellFactory(param -> new ListCell<>() {
+        setCellFactory(_ -> new ListCell<>() {
             @Override
             protected void updateItem(Task<?> item, boolean empty) {
                 super.updateItem(item, empty);
@@ -43,7 +43,7 @@ public class TasksView extends ListView<Task<?>> {
                 progressBar,
                 new MaterialButton("x") {{
                     getStyleClass().add("cancel-task-button");
-                    setOnAction(e -> task.cancel());
+                    setOnAction(_ -> task.cancel());
                 }}
             );
             HBox.setHgrow(progressBar, Priority.ALWAYS);

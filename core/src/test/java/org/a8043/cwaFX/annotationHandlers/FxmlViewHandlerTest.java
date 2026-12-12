@@ -47,7 +47,7 @@ class FxmlViewHandlerTest {
     }
 
     @Test
-    void usesTheNamedPrototypeBeanToNameItsViewNode() throws Exception {
+    void usesTheNamedPrototypeBeanToNameItsViewNode() {
         CwaFX cwaFX = new CwaFX(TestView.class, new String[0]);
         AppContext context = cwaFX.getContext();
         FxmlViewHandler handler = new FxmlViewHandler();

@@ -11,7 +11,8 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.a8043.cwaFX.components.form.FormTestSupport.*;
+import static org.a8043.cwaFX.components.form.FormTestSupport.onFx;
+import static org.a8043.cwaFX.components.form.FormTestSupport.startToolkit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FormValuesTest {
@@ -189,15 +190,17 @@ class FormValuesTest {
             form.setValues(Map.of("start", today, "end", today.minusDays(1)));
             form.getValidators().add(values -> ((LocalDate) values.getValue("end")).isBefore((LocalDate) values.getValue("start"))
                 ? FormValidationResult.fieldError("end", "dates.invalid") : FormValidationResult.success());
-            form.getValidators().add(values -> FormValidationResult.formError("form.business.error"));
+            form.getValidators().add(_ -> FormValidationResult.formError("form.business.error"));
             assertFalse(form.submit());
             assertEquals("dates.invalid", form.getLastResult().getValidation().getFieldErrors().get("end").getMessageKey());
             assertTrue(message(form).contains("form.business.error"));
-            form.getValidators().setAll(values -> FormValidationResult.fieldError("typo", "error"));
+            form.getValidators().setAll(_ -> FormValidationResult.fieldError("typo", "error"));
             assertFalse(form.submit());
             assertEquals(FormSubmitResult.Status.FAILED, form.getLastResult().getStatus());
             assertFalse(form.isSubmitting());
-            form.getValidators().setAll(values -> { throw new IllegalStateException("sensitive details"); });
+            form.getValidators().setAll(_ -> {
+                throw new IllegalStateException("sensitive details");
+            });
             assertFalse(form.submit());
             assertFalse(message(form).contains("sensitive details"));
             return null;

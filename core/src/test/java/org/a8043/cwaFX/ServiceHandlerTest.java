@@ -9,10 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ServiceHandlerTest {
     @Test
@@ -32,7 +29,7 @@ class ServiceHandlerTest {
 
         List<?> services = context.getBean(List.class, "GreetingServiceServices");
         assertEquals(2, services.size());
-        assertTrue(services.containsAll(List.of(first, second)));
+        assertTrue(services.contains(first) && services.contains(second));
         assertSame(services, consumer.services);
     }
 

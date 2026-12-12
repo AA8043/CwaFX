@@ -1,5 +1,9 @@
 package org.a8043.cwaFX.window;
 
+import com.sun.jna.Platform;
+
+import java.util.Set;
+
 /**
  * Platform boundary: no native handle types or scene graph access in a session.
  */
@@ -20,10 +24,10 @@ interface TitleBarBackend {
     }
 
     final class Holder {
-        private static final TitleBarBackend INSTANCE = com.sun.jna.Platform.isWindows()
+        private static final TitleBarBackend INSTANCE = Platform.isWindows()
             ? new WindowsTitleBarBackend() : new TitleBarBackend() {
             private final TitleBarCapabilities capabilities = new TitleBarCapabilities(
-                java.util.Set.of(TitleBarMode.SYSTEM), java.util.Set.of());
+                Set.of(TitleBarMode.SYSTEM), Set.of());
 
             public TitleBarCapabilities capabilities() {
                 return capabilities;

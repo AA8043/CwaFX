@@ -32,8 +32,8 @@ public final class MaterialSpinner extends Region {
     private final Transition animation;
     private final BooleanProperty running = new SimpleBooleanProperty(this, "running", true);
     private Window observedWindow;
-    private final ChangeListener<Boolean> showingListener = (observable, oldValue, newValue) -> updateAnimation();
-    private final ChangeListener<Window> windowListener = (observable, oldValue, newValue) -> observeWindow(newValue);
+    private final ChangeListener<Boolean> showingListener = (_, _, _) -> updateAnimation();
+    private final ChangeListener<Window> windowListener = (_, _, newValue) -> observeWindow(newValue);
 
     private static final StyleablePropertyFactory<MaterialSpinner> CSS_FACTORY =
         new StyleablePropertyFactory<>(Region.getClassCssMetaData());
@@ -101,9 +101,9 @@ public final class MaterialSpinner extends Region {
 
         renderFrame(0);
 
-        running.addListener((observable, oldValue, newValue) -> updateAnimation());
-        visibleProperty().addListener((observable, oldValue, newValue) -> updateAnimation());
-        sceneProperty().addListener((observable, oldScene, newScene) -> observeScene(oldScene, newScene));
+        running.addListener((_, _, _) -> updateAnimation());
+        visibleProperty().addListener((_, _, _) -> updateAnimation());
+        sceneProperty().addListener((_, oldScene, newScene) -> observeScene(oldScene, newScene));
     }
 
     private void renderFrame(double fraction) {

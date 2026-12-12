@@ -5,6 +5,7 @@ import javafx.beans.DefaultProperty;
 import javafx.beans.InvalidationListener;
 import javafx.beans.property.*;
 import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
@@ -64,7 +65,7 @@ public class Form extends VBox {
             requireIdle();
             if (handler != null && getOnSubmit() != null) throw handlerConflict();
         });
-    private final InvalidationListener itemConfigurationListener = observable -> rebuild();
+    private final InvalidationListener itemConfigurationListener = _ -> rebuild();
     private long revision;
     private long attempt;
     private Tasks tasks;
@@ -78,13 +79,13 @@ public class Form extends VBox {
         formError.setWrapText(true);
         submitButton.getStyleClass().add("form-submit-button");
         submitButton.disableProperty().bind(submitting);
-        submitButton.setOnAction(event -> submit());
+        submitButton.setOnAction(_ -> submit());
         cancelButton.getStyleClass().add("form-cancel-button");
         cancelButton.setText(resolve("form.submit.cancel"));
-        cancelButton.setOnAction(event -> cancelSubmit());
-        submitting.addListener(observable -> refreshChildren());
-        onSubmit.addListener(observable -> setEventHandler(FormSubmitEvent.FORM_SUBMIT, getOnSubmit()));
-        submitTextKey.addListener(observable -> updateSubmitButtonText());
+        cancelButton.setOnAction(_ -> cancelSubmit());
+        submitting.addListener(_ -> refreshChildren());
+        onSubmit.addListener(_ -> setEventHandler(FormSubmitEvent.FORM_SUBMIT, getOnSubmit()));
+        submitTextKey.addListener(_ -> updateSubmitButtonText());
         items.addListener((ListChangeListener<FormItem>) change -> {
             while (change.next()) {
                 if (change.wasRemoved()) {
@@ -307,7 +308,9 @@ public class Form extends VBox {
         private final Task<FormSubmitResult> task;
         private final long version;
         Submission(Task<FormSubmitResult> task, long version) { this.task = task; this.version = version; }
-        @Override public void changed(javafx.beans.value.ObservableValue<? extends Worker.State> observable,
+
+        @Override
+        public void changed(ObservableValue<? extends Worker.State> observable,
                                       Worker.State oldState, Worker.State state) {
             if (state != Worker.State.SUCCEEDED && state != Worker.State.FAILED && state != Worker.State.CANCELLED) return;
             task.stateProperty().removeListener(this);

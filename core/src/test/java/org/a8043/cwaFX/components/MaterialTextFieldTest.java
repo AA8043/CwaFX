@@ -11,11 +11,7 @@ import javafx.util.Duration;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -85,7 +81,7 @@ class MaterialTextFieldTest {
         CompletableFuture<Void> finished = new CompletableFuture<>();
         onFx(() -> {
             PauseTransition pause = new PauseTransition(Duration.millis(300));
-            pause.setOnFinished(event -> finished.complete(null));
+            pause.setOnFinished(_ -> finished.complete(null));
             pause.play();
             return null;
         });

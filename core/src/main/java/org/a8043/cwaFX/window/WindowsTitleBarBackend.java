@@ -4,12 +4,15 @@ import com.sun.jna.CallbackReference;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
+import com.sun.jna.platform.win32.Advapi32Util;
 import com.sun.jna.platform.win32.User32;
+import com.sun.jna.platform.win32.Win32Exception;
 import com.sun.jna.platform.win32.WinDef.HWND;
 import com.sun.jna.platform.win32.WinDef.LPARAM;
 import com.sun.jna.platform.win32.WinDef.LRESULT;
 import com.sun.jna.platform.win32.WinDef.WPARAM;
 import com.sun.jna.platform.win32.WinNT.OSVERSIONINFOEX;
+import com.sun.jna.platform.win32.WinReg;
 import com.sun.jna.platform.win32.WinUser.WindowProc;
 import com.sun.jna.win32.StdCallLibrary;
 import com.sun.jna.win32.W32APIOptions;
@@ -161,10 +164,10 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
         private boolean systemDark() {
             // AppsUseLightTheme is the user's app-color preference, not the system taskbar preference.
             try {
-                return com.sun.jna.platform.win32.Advapi32Util.registryGetIntValue(
-                    com.sun.jna.platform.win32.WinReg.HKEY_CURRENT_USER,
+                return Advapi32Util.registryGetIntValue(
+                    WinReg.HKEY_CURRENT_USER,
                     "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme") == 0;
-            } catch (com.sun.jna.platform.win32.Win32Exception absentPreference) {
+            } catch (Win32Exception absentPreference) {
                 return false;
             }
         }

@@ -9,11 +9,7 @@ import javafx.beans.value.ChangeListener;
 import javafx.css.*;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
-import javafx.scene.AccessibleAction;
-import javafx.scene.AccessibleAttribute;
-import javafx.scene.AccessibleRole;
-import javafx.scene.Cursor;
-import javafx.scene.Scene;
+import javafx.scene.*;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
@@ -93,8 +89,8 @@ public final class MaterialSwitch extends Region {
     };
 
     private Window observedWindow;
-    private final ChangeListener<Boolean> showingListener = (observable, oldValue, newValue) -> finishAnimation();
-    private final ChangeListener<Window> windowListener = (observable, oldValue, newValue) -> observeWindow(newValue);
+    private final ChangeListener<Boolean> showingListener = (_, _, _) -> finishAnimation();
+    private final ChangeListener<Window> windowListener = (_, _, newValue) -> observeWindow(newValue);
     private boolean mouseArmed;
     private KeyCode armedKey;
     private double preferredSwitchHeight = DEFAULT_HEIGHT;
@@ -120,7 +116,7 @@ public final class MaterialSwitch extends Region {
         label.setMouseTransparent(true);
         label.setVisible(false);
         label.textProperty().bind(text);
-        label.fontProperty().addListener(observable -> requestLayout());
+        label.fontProperty().addListener(_ -> requestLayout());
         track.setStrokeType(StrokeType.INSIDE);
         for (var shape : List.of(track, stateLayer, thumb)) {
             shape.setManaged(false);
@@ -128,42 +124,42 @@ public final class MaterialSwitch extends Region {
         }
         getChildren().addAll(track, stateLayer, thumb, label);
 
-        text.addListener(observable -> {
+        text.addListener(_ -> {
             requestLayout();
             notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
         });
-        tooltip.addListener((observable, oldValue, newValue) -> {
+        tooltip.addListener((_, oldValue, newValue) -> {
             if (oldValue != null) Tooltip.uninstall(this, oldValue);
             if (newValue != null) Tooltip.install(this, newValue);
         });
 
-        progress.addListener(observable -> requestLayout());
+        progress.addListener(_ -> requestLayout());
         for (var property : List.of(color, trackColor, thumbColor, unselectedThumbColor)) {
-            property.addListener(observable -> requestLayout());
+            property.addListener(_ -> requestLayout());
         }
-        this.selected.addListener((observable, oldValue, newValue) -> {
+        this.selected.addListener((_, _, newValue) -> {
             pseudoClassStateChanged(SELECTED, newValue);
             notifyAccessibleAttributeChanged(AccessibleAttribute.SELECTED);
             updateSelection();
         });
-        animated.addListener((observable, oldValue, newValue) -> {
+        animated.addListener((_, _, newValue) -> {
             if (!newValue) finishAnimation();
         });
-        visibleProperty().addListener((observable, oldValue, newValue) -> finishAnimation());
-        disabledProperty().addListener((observable, oldValue, newValue) -> {
+        visibleProperty().addListener((_, _, _) -> finishAnimation());
+        disabledProperty().addListener((_, _, newValue) -> {
             mouseArmed = false;
             armedKey = null;
             finishAnimation();
             track.setOpacity(newValue ? 0.38 : 1);
             thumb.setOpacity(newValue ? 0.38 : 1);
         });
-        hoverProperty().addListener(observable -> requestLayout());
-        pressedProperty().addListener(observable -> requestLayout());
-        focusedProperty().addListener((observable, oldValue, newValue) -> {
+        hoverProperty().addListener(_ -> requestLayout());
+        pressedProperty().addListener(_ -> requestLayout());
+        focusedProperty().addListener((_, _, newValue) -> {
             if (!newValue) armedKey = null;
             requestLayout();
         });
-        sceneProperty().addListener((observable, oldScene, newScene) -> observeScene(oldScene, newScene));
+        sceneProperty().addListener((_, oldScene, newScene) -> observeScene(oldScene, newScene));
 
         addEventHandler(MouseEvent.MOUSE_PRESSED, event -> {
             if (event.getButton() == MouseButton.PRIMARY && !isDisabled()) {

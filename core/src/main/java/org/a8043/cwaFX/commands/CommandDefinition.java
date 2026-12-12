@@ -1,22 +1,31 @@
 package org.a8043.cwaFX.commands;
 
+import lombok.Value;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 
 /** Explicit registration. Availability runs on FX; the handler runs on its declared thread. */
-public record CommandDefinition(CommandDescriptor descriptor, Predicate<CommandContext> available,
-                                Handler handler) {
+@Value
+public class CommandDefinition {
+    CommandDescriptor descriptor;
+    Predicate<CommandContext> available;
+    Handler handler;
+
     @FunctionalInterface
     public interface Handler {
         Object execute(CommandContext context, Map<String, Object> arguments) throws Exception;
     }
 
-    public CommandDefinition {
+    public CommandDefinition(CommandDescriptor descriptor, Predicate<CommandContext> available, Handler handler) {
         Objects.requireNonNull(descriptor, "Descriptor");
         Objects.requireNonNull(available, "Availability predicate");
         Objects.requireNonNull(handler, "Handler");
+        this.descriptor = descriptor;
+        this.available = available;
+        this.handler = handler;
     }
 
     public static Builder builder(String id, String title) { return new Builder(id, title); }
@@ -29,7 +38,7 @@ public record CommandDefinition(CommandDescriptor descriptor, Predicate<CommandC
         private List<CommandParameter> parameters = List.of();
         private CommandDescriptor.ExecutionThread thread = CommandDescriptor.ExecutionThread.FX;
         private boolean confirmation;
-        private Predicate<CommandContext> available = context -> true;
+        private Predicate<CommandContext> available = _ -> true;
 
         private Builder(String id, String title) { this.id = id; this.title = title; }
         public Builder description(String value) { description = value; return this; }

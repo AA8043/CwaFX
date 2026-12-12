@@ -2,6 +2,7 @@ package org.a8043.cwaFX.components.form;
 
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import org.a8043.cwaFX.BeanKey;
 import org.a8043.cwaFX.CwaFX;
 import org.a8043.cwaFX.I18n;
@@ -38,7 +39,8 @@ final class FormTestSupport {
     static CompletableFuture<FormSubmitResult> completion(Form form) {
         CompletableFuture<FormSubmitResult> future = new CompletableFuture<>();
         form.lastResultProperty().addListener(new ChangeListener<>() {
-            @Override public void changed(javafx.beans.value.ObservableValue<? extends FormSubmitResult> value,
+            @Override
+            public void changed(ObservableValue<? extends FormSubmitResult> value,
                                           FormSubmitResult old, FormSubmitResult result) {
                 if (result != null) {
                     value.removeListener(this);

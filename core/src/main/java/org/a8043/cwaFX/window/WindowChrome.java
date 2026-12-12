@@ -18,7 +18,7 @@ final class WindowChrome implements AutoCloseable {
     private final TitleBarMode mode;
     private final TitleBarBackend backend;
     private final JavaFxWindowPeer peer;
-    private final EventHandler<WindowEvent> hidden = event -> detach();
+    private final EventHandler<WindowEvent> hidden = _ -> detach();
     private TitleBarAppearance appearance;
     private TitleBarBackend.Session session;
     private boolean closed;

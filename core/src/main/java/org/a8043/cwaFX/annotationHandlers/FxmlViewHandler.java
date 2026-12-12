@@ -78,7 +78,7 @@ public class FxmlViewHandler implements AnnotationHandler<FxmlView> {
         try {
             FXMLLoader loader = new FXMLLoader(url);
             loader.setResources(I18n.getBundle());
-            loader.setControllerFactory(type -> controller);
+            loader.setControllerFactory(_ -> controller);
             return new PageDefinition(name, loader.load(), controller);
         } catch (Exception exception) {
             throw new IllegalStateException("Unable to load FXML page '" + name + "'", exception);

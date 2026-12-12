@@ -3,6 +3,7 @@ package org.a8043.cwaFX.window;
 import animatefx.animation.*;
 import javafx.animation.*;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.event.EventHandler;
@@ -89,27 +90,27 @@ public class Window {
         stage.setScene(scene);
         chrome = new WindowChrome(stage, pane, options);
 
-        listen(stage.widthProperty(), (obs, oldVal, newVal) -> {
+        listen(stage.widthProperty(), (_, _, newVal) -> {
             if (!recordGeometry() || !Double.isFinite(newVal.doubleValue()) || newVal.doubleValue() <= 0) return;
             status.setWidth(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
-        listen(stage.heightProperty(), (obs, oldVal, newVal) -> {
+        listen(stage.heightProperty(), (_, _, newVal) -> {
             if (!recordGeometry() || !Double.isFinite(newVal.doubleValue()) || newVal.doubleValue() <= 0) return;
             status.setHeight(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
-        listen(stage.xProperty(), (obs, oldVal, newVal) -> {
+        listen(stage.xProperty(), (_, _, newVal) -> {
             if (!recordGeometry() || !Double.isFinite(newVal.doubleValue())) return;
             status.setX(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
-        listen(stage.yProperty(), (obs, oldVal, newVal) -> {
+        listen(stage.yProperty(), (_, _, newVal) -> {
             if (!recordGeometry() || !Double.isFinite(newVal.doubleValue())) return;
             status.setY(newVal.doubleValue());
             windowCreator.updateStatusJson(this);
         });
-        listen(stage.maximizedProperty(), (obs, oldVal, newVal) -> {
+        listen(stage.maximizedProperty(), (_, _, newVal) -> {
             status.setMaximized(newVal);
             windowCreator.updateStatusJson(this);
         });
@@ -323,9 +324,9 @@ public class Window {
         Node previousFocus = scene.getFocusOwner();
         CommandRegistry registry = windowCreator.getContext().getBean(CommandRegistry.class, "CommandRegistry");
         CommandPalette view = new CommandPalette(registry, new CommandContext(this));
-        view.maxWidthProperty().bind(javafx.beans.binding.Bindings.max(160,
-            javafx.beans.binding.Bindings.min(560, pane.widthProperty().subtract(64))));
-        view.maxHeightProperty().bind(javafx.beans.binding.Bindings.max(120, pane.heightProperty().subtract(128)));
+        view.maxWidthProperty().bind(Bindings.max(160,
+            Bindings.min(560, pane.widthProperty().subtract(64))));
+        view.maxHeightProperty().bind(Bindings.max(120, pane.heightProperty().subtract(128)));
         ModalController<CommandPalette> controller = showModal(I18n.get("command.title"), view);
         commandPalette = controller;
         view.setOnCloseRequest(() -> {
@@ -383,7 +384,7 @@ public class Window {
             AnchorPane.setTopAnchor(modal, (pane.getHeight() - h) / 2);
         };
 
-        ChangeListener<Number> listener = (obs, o, n) -> recenter.run();
+        ChangeListener<Number> listener = (_, _, _) -> recenter.run();
         modal.widthProperty().addListener(listener);
         modal.heightProperty().addListener(listener);
         pane.widthProperty().addListener(listener);
@@ -397,7 +398,7 @@ public class Window {
         });
         modals.add(controller);
 
-        closeButton.setOnAction(e -> controller.close());
+        closeButton.setOnAction(_ -> controller.close());
 
         modalPane.setOpacity(0);
         pane.getChildren().add(modalPane);
@@ -443,7 +444,7 @@ public class Window {
             return;
         }
 
-        Node modal = modalPane.getChildren().isEmpty() ? null : modalPane.getChildren().get(0);
+        Node modal = modalPane.getChildren().isEmpty() ? null : modalPane.getChildren().getFirst();
 
         FadeTransition bg = new FadeTransition(MODAL_CLOSE_DURATION, modalPane);
         bg.setToValue(0);
@@ -465,7 +466,7 @@ public class Window {
             closeAnim = new ParallelTransition(bg, content);
         }
 
-        closeAnim.setOnFinished(e -> controller.finishClose());
+        closeAnim.setOnFinished(_ -> controller.finishClose());
         controller.play(closeAnim);
     }
 
@@ -482,7 +483,7 @@ public class Window {
         VBox box = new VBox(label, button);
         box.setAlignment(Pos.CENTER);
         ModalController<VBox> modalController = showModal(I18n.get("modal.info"), box);
-        button.setOnAction(e -> modalController.close());
+        button.setOnAction(_ -> modalController.close());
     }
 
     public NotificationController showNotification(String name, String title, String content) {
@@ -502,10 +503,10 @@ public class Window {
         notifications.add(controller);
 
         MaterialButton closeButton = (MaterialButton) card.getProperties().get("closeButton");
-        closeButton.setOnAction(e -> controller.close());
+        closeButton.setOnAction(_ -> controller.close());
 
         if (timer != null) {
-            timer.setOnFinished(e -> controller.close());
+            timer.setOnFinished(_ -> controller.close());
         }
 
         if (isTop(location)) {
@@ -545,7 +546,7 @@ public class Window {
             return;
         }
         AnimationFX exit = exitAnimation(card, controller.getLocation());
-        exit.setOnFinished(e -> controller.finishClose());
+        exit.setOnFinished(_ -> controller.finishClose());
         controller.play(exit);
     }
 

@@ -6,6 +6,7 @@ import org.a8043.cwaFX.annotations.Settings;
 import org.a8043.cwaFX.annotations.settings.Deserializer;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.InitEvent;
+import org.a8043.cwaFX.userEvent.Event;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -18,11 +19,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class SettingsHandlerTest {
     @Test
@@ -142,7 +139,7 @@ class SettingsHandlerTest {
         }
 
         @Override
-        public synchronized void publishUserEvent(org.a8043.cwaFX.userEvent.Event event) {
+        public synchronized void publishUserEvent(Event event) {
             if (event instanceof ConfigurationCorruptedEvent corrupted) {
                 corruptions.add(corrupted);
             }

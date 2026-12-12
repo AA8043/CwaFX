@@ -1,6 +1,7 @@
 package org.a8043.cwaFX;
 
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.stage.Stage;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -31,7 +32,7 @@ public class FXApp extends Application {
             cwaFX.signalFxLoaded();
         } catch (Throwable throwable) {
             cwaFX.signalFxLoadFailure(throwable);
-            javafx.application.Platform.exit();
+            Platform.exit();
             if (throwable instanceof RuntimeException runtimeException) throw runtimeException;
             if (throwable instanceof Error error) throw error;
             throw new IllegalStateException("Unable to initialize JavaFX", throwable);

@@ -2,23 +2,23 @@ package org.a8043.cwaFX.components;
 
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.css.PseudoClass;
 import javafx.event.ActionEvent;
+import javafx.event.Event;
 import javafx.event.EventType;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
 import javafx.scene.*;
-import javafx.scene.control.ContentDisplay;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.control.Tooltip;
+import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.paint.Paint;
 import javafx.scene.shape.Circle;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.Stage;
@@ -116,7 +116,7 @@ class MaterialButtonTest {
     void matchesNativeButtonMeasurementsAndThemeStates() throws Exception {
         onFx(() -> {
             // Native buttons serve as visual and measurement references in this regression test.
-            javafx.scene.control.Button reference = new javafx.scene.control.Button("Save document");
+            Button reference = new Button("Save document");
             MaterialButton button = new MaterialButton("Save document");
             VBox root = new VBox(reference, button);
             Scene scene = new Scene(root);
@@ -184,7 +184,7 @@ class MaterialButtonTest {
             assertEquals(Duration.millis(120), button.getRippleDuration());
             button.fire();
             assertEquals(1, controller.calls);
-            SimpleObjectProperty<javafx.scene.paint.Paint> color = new SimpleObjectProperty<>(Color.BLUE);
+            SimpleObjectProperty<Paint> color = new SimpleObjectProperty<>(Color.BLUE);
             button.rippleColorProperty().bind(color);
             root.applyCss();
             assertEquals(Color.BLUE, button.getRippleColor());
@@ -258,8 +258,8 @@ class MaterialButtonTest {
             MaterialButton button = laidOutButton();
             AtomicInteger actions = new AtomicInteger();
             AtomicInteger presses = new AtomicInteger();
-            button.setOnAction(event -> actions.incrementAndGet());
-            button.setOnMousePressed(event -> presses.incrementAndGet());
+            button.setOnAction(_ -> actions.incrementAndGet());
+            button.setOnMousePressed(_ -> presses.incrementAndGet());
             mouse(button, MouseEvent.MOUSE_PRESSED, MouseButton.PRIMARY, 10, 10);
             assertTrue(button.isArmed());
             mouse(button, MouseEvent.MOUSE_EXITED, MouseButton.PRIMARY, -1, 10);
@@ -292,7 +292,7 @@ class MaterialButtonTest {
         onFx(() -> {
             MaterialButton button = laidOutButton();
             AtomicInteger actions = new AtomicInteger();
-            button.setOnAction(event -> actions.incrementAndGet());
+            button.setOnAction(_ -> actions.incrementAndGet());
             key(button, KeyEvent.KEY_PRESSED, KeyCode.SPACE);
             key(button, KeyEvent.KEY_PRESSED, KeyCode.SPACE);
             assertTrue(button.isArmed());
@@ -327,7 +327,7 @@ class MaterialButtonTest {
                 root.applyCss();
                 root.layout();
                 AtomicInteger actions = new AtomicInteger();
-                button.setOnAction(event -> actions.incrementAndGet());
+                button.setOnAction(_ -> actions.incrementAndGet());
                 button.setDefaultButton(true);
                 button.setCancelButton(true);
                 KeyCombination enter = new KeyCodeCombination(KeyCode.ENTER);
@@ -336,7 +336,7 @@ class MaterialButtonTest {
                 assertEquals(1, actions.get());
                 key(field, KeyEvent.KEY_PRESSED, KeyCode.ESCAPE);
                 assertEquals(2, actions.get());
-                field.addEventFilter(KeyEvent.KEY_PRESSED, event -> event.consume());
+                field.addEventFilter(KeyEvent.KEY_PRESSED, Event::consume);
                 key(field, KeyEvent.KEY_PRESSED, KeyCode.ENTER);
                 assertEquals(2, actions.get());
                 boolean mac = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("mac");
@@ -470,7 +470,7 @@ class MaterialButtonTest {
             assertEquals(1, layer.getChildren().size());
             Circle ripple = (Circle) layer.getChildren().getFirst();
             PauseTransition check = new PauseTransition(Duration.millis(450));
-            check.setOnFinished(event -> {
+            check.setOnFinished(_ -> {
                 try {
                     assertTrue(layer.getChildren().isEmpty());
                     assertEquals(Math.hypot(150, 40), ripple.getRadius(), 0.01);
@@ -496,7 +496,7 @@ class MaterialButtonTest {
     private static boolean spinnerRunning(MaterialSpinner spinner) throws ReflectiveOperationException {
         var field = MaterialSpinner.class.getDeclaredField("running");
         field.setAccessible(true);
-        return ((javafx.beans.property.BooleanProperty) field.get(spinner)).get();
+        return ((BooleanProperty) field.get(spinner)).get();
     }
 
     private static MaterialButton laidOutButton() {

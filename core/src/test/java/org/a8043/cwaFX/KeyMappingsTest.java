@@ -6,12 +6,19 @@ import javafx.scene.input.*;
 import javafx.scene.layout.VBox;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.KeyPressEvent;
-import org.a8043.cwaFX.keyMapping.*;
-import org.junit.jupiter.api.*;
+import org.a8043.cwaFX.keyMapping.KeyMapping;
+import org.a8043.cwaFX.keyMapping.KeyMappingConflict;
+import org.a8043.cwaFX.keyMapping.KeyMappings;
+import org.a8043.cwaFX.navigation.PageRegistry;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.*;
-import java.util.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.a8043.cwaFX.CommandTestSupport.*;
@@ -28,7 +35,7 @@ class KeyMappingsTest {
             CwaFX app = app();
             KeyMappings keys = new KeyMappings(app);
             AtomicInteger updates = new AtomicInteger();
-            keys.getMappings().addListener((ListChangeListener<KeyMapping>) change -> updates.incrementAndGet());
+            keys.getMappings().addListener((ListChangeListener<KeyMapping>) _ -> updates.incrementAndGet());
             KeyCombination defaultKey = key("Shortcut+S");
             keys.add(new KeyMapping("save", defaultKey, null, "save.description"));
             assertEquals(key("Ctrl+L"), keys.getKey("save"));
@@ -84,7 +91,7 @@ class KeyMappingsTest {
             keys.add(new KeyMapping("otherNode", key("Ctrl+K"), second));
             keys.add(new KeyMapping("localAgain", key("Ctrl+K"), first));
             assertEquals(4, keys.getConflicts().size());
-            assertEquals(1, keys.getConflicts().stream().filter(c -> c.scope() == KeyMappingConflict.Scope.SAME_FOCUS).count());
+            assertEquals(1, keys.getConflicts().stream().filter(c -> c.getScope() == KeyMappingConflict.Scope.SAME_FOCUS).count());
             assertEquals(0, keys.getConflicts("global", key("Alt+X")).size());
             assertEquals(key("Ctrl+K"), keys.getKey("global"));
             keys.add(new KeyMapping("any", new KeyCodeCombination(KeyCode.S,
@@ -100,8 +107,8 @@ class KeyMappingsTest {
             assertTrue(platformKey.match(ctrl) || platformKey.match(meta));
             assertEquals(1, keys.getConflicts("global", physical).size());
             keys.add(new KeyMapping("character", new KeyCharacterCombination("k", KeyCombination.CONTROL_DOWN), null));
-            assertTrue(keys.getConflicts().stream().anyMatch(c -> c.first().getName().equals("global")
-                && c.second().getName().equals("character")));
+            assertTrue(keys.getConflicts().stream().anyMatch(c -> c.getFirst().getName().equals("global")
+                                                                  && c.getSecond().getName().equals("character")));
             keys.add(new KeyMapping("disabled", KeyCombination.NO_MATCH, null));
             assertTrue(keys.getConflicts("disabled", KeyCombination.NO_MATCH).isEmpty());
             return null;
@@ -137,7 +144,7 @@ class KeyMappingsTest {
                 fixture.app().addOnEvent(e -> { if (e instanceof KeyPressEvent press) calls.add(press.getName()); });
                 TextField focused = new TextField();
                 VBox content = new VBox(focused);
-                fixture.app().getContext().getBean(org.a8043.cwaFX.navigation.PageRegistry.class, "PageRegistry")
+                fixture.app().getContext().getBean(PageRegistry.class, "PageRegistry")
                     .register("input", content, null);
                 var first = fixture.windows().create("first", "modal.info", 600, 450);
                 var second = fixture.windows().create("second", "modal.info", 600, 450);

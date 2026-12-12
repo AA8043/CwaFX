@@ -2,10 +2,7 @@ package org.a8043.cwaFX.components.form;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class RequirementTest {
     @Test
@@ -20,15 +17,15 @@ class RequirementTest {
         ValidationResult tooShort = requirement.validate("a");
         assertFalse(tooShort.isValid());
         assertArrayEquals(new Object[]{2, 4}, tooShort.getArguments());
-        assertTrue("form.validation.text-length".equals(tooShort.getMessageKey()));
+        assertEquals("form.validation.text-length", tooShort.getMessageKey());
 
         requirement.setMinLength(0);
         ValidationResult tooLong = requirement.validate("abcde");
-        assertTrue("form.validation.text-length.max".equals(tooLong.getMessageKey()));
+        assertEquals("form.validation.text-length.max", tooLong.getMessageKey());
 
         requirement.setMinLength(2);
         requirement.setMaxLength(Integer.MAX_VALUE);
-        assertTrue("form.validation.text-length.min".equals(requirement.validate("a").getMessageKey()));
+        assertEquals("form.validation.text-length.min", requirement.validate("a").getMessageKey());
     }
 
     @Test
@@ -58,17 +55,17 @@ class RequirementTest {
 
         ValidationResult outOfRange = requirement.validate(4);
         assertFalse(outOfRange.isValid());
-        assertTrue("form.validation.number-range".equals(outOfRange.getMessageKey()));
+        assertEquals("form.validation.number-range", outOfRange.getMessageKey());
         assertArrayEquals(new Object[]{1.5, 3.5}, outOfRange.getArguments());
 
         requirement.setMin(Double.NEGATIVE_INFINITY);
-        assertTrue("form.validation.number-range.max".equals(requirement.validate(4).getMessageKey()));
+        assertEquals("form.validation.number-range.max", requirement.validate(4).getMessageKey());
         requirement.setMin(0);
         requirement.setMax(Double.POSITIVE_INFINITY);
-        assertTrue("form.validation.number-range.min".equals(requirement.validate(-1).getMessageKey()));
+        assertEquals("form.validation.number-range.min", requirement.validate(-1).getMessageKey());
 
         requirement.setMessageKey("custom.range");
-        assertTrue("custom.range".equals(requirement.validate(-1).getMessageKey()));
+        assertEquals("custom.range", requirement.validate(-1).getMessageKey());
     }
 
     @Test

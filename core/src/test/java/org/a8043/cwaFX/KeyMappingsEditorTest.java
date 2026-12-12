@@ -1,5 +1,6 @@
 package org.a8043.cwaFX;
 
+import javafx.event.EventType;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
@@ -43,7 +44,7 @@ class KeyMappingsEditorTest {
                     var window = fixture.windows().create("settings", "modal.info", 640, 520);
                     window.getPane().getChildren().add(editor);
                     window.show();
-                    assertTrue(list(editor).getItems().getFirst().getDescriptionKey().equals("modal.info"));
+                    assertEquals("modal.info", list(editor).getItems().getFirst().getDescriptionKey());
                     assertTrue(((Label) editor.lookup("#keys-details")).getText().contains(I18n.get("modal.info")));
                     list(editor).getSelectionModel().select(1);
                     button(editor, "record").fire();
@@ -87,7 +88,7 @@ class KeyMappingsEditorTest {
                 root.applyCss();
                 root.layout();
                 AtomicInteger passed = new AtomicInteger();
-                oldScene.addEventHandler(KeyEvent.KEY_PRESSED, e -> passed.incrementAndGet());
+                oldScene.addEventHandler(KeyEvent.KEY_PRESSED, _ -> passed.incrementAndGet());
                 button(editor, "record").fire();
                 key(input(editor), KeyEvent.KEY_PRESSED, KeyCode.ESCAPE, false);
                 assertEquals(0, passed.get());
@@ -100,7 +101,7 @@ class KeyMappingsEditorTest {
                 Scene newScene = new Scene(newRoot, 640, 480);
                 newRoot.applyCss();
                 newRoot.layout();
-                newScene.addEventHandler(KeyEvent.KEY_PRESSED, e -> passed.incrementAndGet());
+                newScene.addEventHandler(KeyEvent.KEY_PRESSED, _ -> passed.incrementAndGet());
                 button(editor, "record").fire();
                 key(input(editor), KeyEvent.KEY_PRESSED, KeyCode.K, true);
                 assertEquals(1, passed.get());
@@ -147,7 +148,7 @@ class KeyMappingsEditorTest {
         }
     }
 
-    private static void key(Node target, javafx.event.EventType<KeyEvent> type, KeyCode code, boolean ctrl) {
+    private static void key(Node target, EventType<KeyEvent> type, KeyCode code, boolean ctrl) {
         target.fireEvent(new KeyEvent(type, "", "", code, false, ctrl, false, false));
     }
     private static TextField input(KeyMappingsEditor editor) { return (TextField) editor.lookup("#keys-input"); }

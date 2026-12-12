@@ -103,7 +103,7 @@ public class MaterialButton extends Labeled {
         addEventFilter(ActionEvent.ACTION, event -> {
             if (isDisabled() || isLoading()) event.consume();
         });
-        disabledProperty().addListener(observable -> {
+        disabledProperty().addListener(_ -> {
             if (isDisabled()) disarm();
         });
     }

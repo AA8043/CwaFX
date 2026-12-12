@@ -6,30 +6,28 @@ import cn.hutool.core.convert.ConverterRegistry;
 import cn.hutool.core.io.IoUtil;
 import cn.hutool.core.util.ClassUtil;
 import cn.hutool.json.JSONObject;
+import javafx.application.Platform;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.a8043.cwaFX.annotationHandlers.AnnotationHandler;
+import org.a8043.cwaFX.commands.CommandRegistry;
+import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.Event;
 import org.a8043.cwaFX.events.InitEvent;
 import org.a8043.cwaFX.keyMapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.tasks.Tasks;
-import org.a8043.cwaFX.commands.CommandRegistry;
 import org.a8043.cwaFX.userEvent.EventPublisher;
 import org.a8043.cwaFX.userEvent.UserEventWrapper;
 import org.a8043.cwaFX.window.WindowCreator;
 
 import java.io.File;
 import java.lang.annotation.Annotation;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Set;
-import java.util.HashSet;
-import java.util.ServiceLoader;
-import java.util.concurrent.CountDownLatch;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -84,7 +82,7 @@ public class CwaFX {
     private final CountDownLatch fxLoadLatch = new CountDownLatch(1);
     private final AtomicReference<Throwable> fxLoadFailure = new AtomicReference<>();
     private final CompletableFuture<Void> fxStopped = new CompletableFuture<>();
-    private final List<Consumer<Event>> onEventList = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<Consumer<Event>> onEventList = new CopyOnWriteArrayList<>();
     private final List<org.a8043.cwaFX.userEvent.Event> pendingUserEvents = new ArrayList<>();
     private final Set<String> corruptionEvents = new HashSet<>();
     private boolean startupEventsDispatched;
@@ -143,7 +141,7 @@ public class CwaFX {
                 IllegalStateException timeout = new IllegalStateException("Timed out waiting for JavaFX to start");
                 signalFxLoadFailure(timeout);
                 try {
-                    javafx.application.Platform.exit();
+                    Platform.exit();
                 } catch (IllegalStateException exitFailure) {
                     timeout.addSuppressed(exitFailure);
                 }
@@ -184,7 +182,7 @@ public class CwaFX {
 
             log.info("Done starting application.");
         } catch (RuntimeException | Error failure) {
-            javafx.application.Platform.exit();
+            Platform.exit();
             throw failure;
         }
     }
@@ -211,7 +209,7 @@ public class CwaFX {
 
     private void dispatchEvent(Event event) {
         log.debug("Notifying event: {}", event);
-        boolean destroying = event instanceof org.a8043.cwaFX.events.DestroyEvent;
+        boolean destroying = event instanceof DestroyEvent;
         List<Throwable> failures = new ArrayList<>();
         context.getClasses().getClassMap().forEach((clazz, annotations) -> annotations.forEach(annotation ->
             ANNOTATION_HANDLERS.stream()

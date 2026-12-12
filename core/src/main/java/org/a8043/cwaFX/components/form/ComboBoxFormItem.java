@@ -10,7 +10,7 @@ public class ComboBoxFormItem extends FormItem {
     private final ObservableList<String> options = FXCollections.observableArrayList();
 
     public ComboBoxFormItem() {
-        InvalidationListener listener = observable -> requestRebuild();
+        InvalidationListener listener = _ -> requestRebuild();
         options.addListener(listener);
     }
 

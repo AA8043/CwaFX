@@ -62,7 +62,7 @@ class WindowChromeTest {
     void deferredOnShownHideReleasesNativeResources() throws Exception {
         Fixture fixture = onFx(() -> {
             Fixture value = fixture(WindowOptions.nativeTitleBar(TitleBarAppearance.DEFAULT));
-            value.stage.setOnShown(event -> Platform.runLater(value.stage::hide));
+            value.stage.setOnShown(_ -> Platform.runLater(value.stage::hide));
             value.chrome.show();
             return value;
         });

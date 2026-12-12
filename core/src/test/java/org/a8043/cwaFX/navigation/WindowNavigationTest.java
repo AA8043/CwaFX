@@ -6,8 +6,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,7 +22,8 @@ class WindowNavigationTest {
             released.incrementAndGet();
             throw new AssertionError("page cleanup failed");
         }));
-        WindowNavigation navigation = new WindowNavigation(registry, node -> {});
+        WindowNavigation navigation = new WindowNavigation(registry, _ -> {
+        });
         navigation.navigate("first", null);
         navigation.navigate("second", null);
         assertThrows(AssertionError.class, navigation::close);
@@ -82,7 +83,7 @@ class WindowNavigationTest {
         assertNull(home.parameters.get(0));
         assertNull(home.parameters.get(1));
         assertFalse(navigation.canGoBack());
-        assertThrows(IllegalStateException.class, () -> navigation.back());
+        assertThrows(IllegalStateException.class, navigation::back);
     }
 
     @Test

@@ -15,23 +15,23 @@ public final class CommandExamples {
         commands.register(CommandDefinition.builder("app.open-page", "打开页面")
             .description("在当前窗口打开已注册页面")
             .keywords("导航", "page")
-            .parameters(CommandParameter.required("page", "页面名称", CommandParameter.Type.STRING))
-            .availableWhen(context -> context.window() != null)
+            .parameters(CommandParameter.getRequired("page", "页面名称", CommandParameter.Type.STRING))
+            .availableWhen(context -> context.getWindow() != null)
             .handler((context, args) -> {
-                context.window().navigate((String) args.get("page"), null);
+                context.getWindow().navigate((String) args.get("page"), null);
                 return null;
             }));
 
         commands.register(CommandDefinition.builder("app.reset-window", "重置窗口位置")
-            .availableWhen(context -> context.window() != null)
-            .handler((context, args) -> {
-                windows.resetWindowPlacement(context.window().getName());
+            .availableWhen(context -> context.getWindow() != null)
+            .handler((context, _) -> {
+                windows.resetWindowPlacement(context.getWindow().getName());
                 return null;
             }));
 
         commands.register(CommandDefinition.builder("app.run-operation", "执行后台操作")
             .background()
             .requiresConfirmation()
-            .handler((context, args) -> operation.get()));
+            .handler((_, _) -> operation.get()));
     }
 }

@@ -96,7 +96,7 @@ public class KeyMappings {
     public void resetAllToDefaults() {
         synchronized (this) {
             json.clear();
-            mappings.replaceAll((name, mapping) -> mapping.withKey(mapping.getDefaultKey(), false));
+            mappings.replaceAll((_, mapping) -> mapping.withKey(mapping.getDefaultKey(), false));
         }
         publish();
     }

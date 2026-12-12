@@ -10,18 +10,10 @@ import javafx.event.EventType;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Insets;
 import javafx.geometry.NodeOrientation;
-import javafx.scene.AccessibleAction;
-import javafx.scene.AccessibleAttribute;
-import javafx.scene.AccessibleRole;
-import javafx.scene.Scene;
-import javafx.scene.Cursor;
+import javafx.scene.*;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyEvent;
-import javafx.scene.input.MouseButton;
-import javafx.scene.input.MouseEvent;
-import javafx.scene.input.PickResult;
+import javafx.scene.input.*;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.Paint;
@@ -34,11 +26,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -267,7 +255,7 @@ class MaterialSwitchTest {
         onFx(() -> {
             MaterialSwitch control = new MaterialSwitch();
             AtomicInteger actions = new AtomicInteger();
-            control.setOnAction(event -> actions.incrementAndGet());
+            control.setOnAction(_ -> actions.incrementAndGet());
             key(control, KeyEvent.KEY_PRESSED, KeyCode.SPACE);
             key(control, KeyEvent.KEY_PRESSED, KeyCode.SPACE);
             assertFalse(control.isSelected());
@@ -428,7 +416,7 @@ class MaterialSwitchTest {
             CompletableFuture<Void> elapsed = new CompletableFuture<>();
             onFx(() -> {
                 PauseTransition delay = new PauseTransition(Duration.millis(350));
-                delay.setOnFinished(event -> elapsed.complete(null));
+                delay.setOnFinished(_ -> elapsed.complete(null));
                 delay.play();
                 return null;
             });

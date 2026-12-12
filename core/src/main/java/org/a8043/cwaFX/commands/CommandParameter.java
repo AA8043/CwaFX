@@ -1,15 +1,28 @@
 package org.a8043.cwaFX.commands;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.Value;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
 /** Scalar parameter schema shared by programmatic calls and the palette. */
-public record CommandParameter(String name, String label, Type type, boolean required,
-                               Object defaultValue, List<String> choices) {
+@Value
+public class CommandParameter {
+    String name;
+    String label;
+    Type type;
+    @Getter(AccessLevel.NONE)
+    boolean required;
+    Object defaultValue;
+    List<String> choices;
+
     public enum Type { STRING, INTEGER, NUMBER, BOOLEAN, ENUM }
 
-    public CommandParameter {
+    public CommandParameter(String name, String label, Type type, boolean required,
+                            Object defaultValue, List<String> choices) {
         requireText(name, "Parameter name");
         requireText(label, "Parameter label");
         Objects.requireNonNull(type, "Parameter type");
@@ -23,9 +36,15 @@ public record CommandParameter(String name, String label, Type type, boolean req
             throw new IllegalArgumentException("Only enum parameters accept choices.");
         }
         if (defaultValue != null) defaultValue = normalize(type, choices, required, defaultValue);
+        this.name = name;
+        this.label = label;
+        this.type = type;
+        this.required = required;
+        this.defaultValue = defaultValue;
+        this.choices = choices;
     }
 
-    public static CommandParameter required(String name, String label, Type type) {
+    public static CommandParameter getRequired(String name, String label, Type type) {
         return new CommandParameter(name, label, type, true, null, List.of());
     }
 
@@ -96,5 +115,9 @@ public record CommandParameter(String name, String label, Type type, boolean req
 
     static void requireText(String value, String label) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(label + " must not be blank.");
+    }
+
+    public boolean getRequired() {
+        return required;
     }
 }

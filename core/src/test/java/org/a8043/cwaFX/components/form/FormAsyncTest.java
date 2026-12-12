@@ -3,6 +3,7 @@ package org.a8043.cwaFX.components.form;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.concurrent.Task;
+import javafx.event.EventHandler;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -39,7 +40,7 @@ class FormAsyncTest {
             Form form = onFx(() -> {
                 Form result = form(fixture);
                 result.setValues(Map.of("name", "Ada"));
-                task.setOnSucceeded(event -> succeeded.incrementAndGet());
+                task.setOnSucceeded(_ -> succeeded.incrementAndGet());
                 result.setAsyncSubmitHandler(snapshot -> {
                     assertTrue(Platform.isFxApplicationThread());
                     created.incrementAndGet();
@@ -89,7 +90,7 @@ class FormAsyncTest {
             Form form = onFx(() -> {
                 Form result = form(fixture);
                 result.setValues(Map.of("name", "existing"));
-                result.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.invalid(
+                result.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.invalid(
                     FormValidationResult.fieldError("name", "name.already.exists"))));
                 return result;
             });
@@ -97,7 +98,7 @@ class FormAsyncTest {
             onFx(() -> {
                 assertEquals("existing", form.snapshot().getValue("name"));
                 assertTrue(((MaterialTextField) form.getItems().getFirst().getControl()).isError());
-                form.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.success()));
+                form.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.success()));
                 return null;
             });
             assertEquals(FormSubmitResult.Status.SUCCESS, submitAndWait(form).getStatus());
@@ -114,11 +115,11 @@ class FormAsyncTest {
             AtomicInteger failures = new AtomicInteger();
             Form form = onFx(() -> {
                 Form result = form(fixture);
-                result.setAsyncSubmitHandler(values -> {
+                result.setAsyncSubmitHandler(_ -> {
                     Task<FormSubmitResult> task = new Task<>() {
                         @Override protected FormSubmitResult call() { throw new IllegalStateException("secret=123"); }
                     };
-                    task.setOnFailed(event -> failures.incrementAndGet());
+                    task.setOnFailed(_ -> failures.incrementAndGet());
                     return task;
                 });
                 return result;
@@ -141,8 +142,8 @@ class FormAsyncTest {
             AtomicInteger cancellations = new AtomicInteger();
             Form form = onFx(() -> {
                 Form result = form(fixture);
-                oldTask.setOnCancelled(event -> cancellations.incrementAndGet());
-                result.setAsyncSubmitHandler(values -> oldTask);
+                oldTask.setOnCancelled(_ -> cancellations.incrementAndGet());
+                result.setAsyncSubmitHandler(_ -> oldTask);
                 assertTrue(result.submit());
                 return result;
             });
@@ -153,7 +154,7 @@ class FormAsyncTest {
                 assertFalse(form.isSubmitting());
                 assertFalse(form.cancelSubmit());
                 assertEquals(1, cancellations.get());
-                form.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.success()));
+                form.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.success()));
                 return null;
             });
             assertEquals(FormSubmitResult.Status.SUCCESS, submitAndWait(form).getStatus());
@@ -170,16 +171,18 @@ class FormAsyncTest {
     @Test void enforcesHandlerExclusivityForSettersAndPropertiesInBothDirections() throws Exception {
         onFx(() -> {
             Form form = new Form();
-            form.setOnSubmit(event -> {});
-            assertThrows(IllegalArgumentException.class, () -> form.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.success())));
+            form.setOnSubmit(_ -> {
+            });
+            assertThrows(IllegalArgumentException.class, () -> form.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.success())));
             assertNull(form.getAsyncSubmitHandler());
             form.setOnSubmit(null);
-            form.asyncSubmitHandlerProperty().set(values -> immediate(FormSubmitResult.success()));
-            assertThrows(IllegalArgumentException.class, () -> form.onSubmitProperty().set(event -> {}));
+            form.asyncSubmitHandlerProperty().set(_ -> immediate(FormSubmitResult.success()));
+            assertThrows(IllegalArgumentException.class, () -> form.onSubmitProperty().set(_ -> {
+            }));
             assertNull(form.getOnSubmit());
             form.setAsyncSubmitHandler(null);
             AtomicInteger events = new AtomicInteger();
-            form.setOnSubmit(event -> events.incrementAndGet());
+            form.setOnSubmit(_ -> events.incrementAndGet());
             assertTrue(form.submit());
             assertEquals(1, events.get());
             return null;
@@ -189,17 +192,17 @@ class FormAsyncTest {
     @Test void preservesLegacyHandlerPropertyBinding() throws Exception {
         onFx(() -> {
             Form form = new Form();
-            var source = new SimpleObjectProperty<javafx.event.EventHandler<FormSubmitEvent>>();
+            var source = new SimpleObjectProperty<EventHandler<FormSubmitEvent>>();
             form.onSubmitProperty().bind(source);
             assertTrue(form.onSubmitProperty().isBound());
             AtomicInteger events = new AtomicInteger();
-            source.set(event -> events.incrementAndGet());
+            source.set(_ -> events.incrementAndGet());
             assertTrue(form.submit());
             assertEquals(1, events.get());
-            assertThrows(IllegalArgumentException.class, () -> form.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.success())));
+            assertThrows(IllegalArgumentException.class, () -> form.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.success())));
             form.onSubmitProperty().unbind();
             form.setOnSubmit(null);
-            form.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.success()));
+            form.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.success()));
             return null;
         });
     }
@@ -208,8 +211,10 @@ class FormAsyncTest {
         try (var fixture = fixture()) {
             onFx(() -> {
                 Form form = form(fixture);
-                for (FormSubmitHandler handler : new FormSubmitHandler[]{values -> null,
-                    values -> { throw new IllegalArgumentException("private details"); }, values -> {
+                for (FormSubmitHandler handler : new FormSubmitHandler[]{_ -> null,
+                    _ -> {
+                        throw new IllegalArgumentException("private details");
+                    }, _ -> {
                         Task<FormSubmitResult> cancelled = immediate(FormSubmitResult.success());
                         cancelled.cancel();
                         return cancelled;
@@ -220,7 +225,7 @@ class FormAsyncTest {
                     assertFalse(message(form).contains("private details"));
                     assertEquals(FormSubmitResult.Status.FAILED, form.getLastResult().getStatus());
                 }
-                form.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.success()));
+                form.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.success()));
                 fixture.tasks().close();
                 assertFalse(form.submit());
                 assertFalse(form.isSubmitting());
@@ -238,7 +243,7 @@ class FormAsyncTest {
             Task<FormSubmitResult> task = immediate(null);
             Form form = onFx(() -> {
                 Form result = form(fixture);
-                result.setAsyncSubmitHandler(values -> task);
+                result.setAsyncSubmitHandler(_ -> task);
                 return result;
             });
             assertEquals(FormSubmitResult.Status.FAILED, submitAndWait(form).getStatus());
@@ -255,8 +260,11 @@ class FormAsyncTest {
             onFx(() -> {
                 Form form = form(fixture);
                 AtomicInteger calls = new AtomicInteger();
-                form.getValidators().add(values -> FormValidationResult.formError("business.invalid"));
-                form.setAsyncSubmitHandler(values -> { calls.incrementAndGet(); return immediate(FormSubmitResult.success()); });
+                form.getValidators().add(_ -> FormValidationResult.formError("business.invalid"));
+                form.setAsyncSubmitHandler(_ -> {
+                    calls.incrementAndGet();
+                    return immediate(FormSubmitResult.success());
+                });
                 assertFalse(form.submit());
                 assertEquals(0, calls.get());
                 assertFalse(form.isSubmitting());
@@ -272,14 +280,14 @@ class FormAsyncTest {
             CompletableFuture<Void> finished = new CompletableFuture<>();
             Form form = onFx(() -> {
                 Form result = form(fixture);
-                result.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.success()));
-                result.lastResultProperty().addListener((observable, oldValue, value) -> {
+                result.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.success()));
+                result.lastResultProperty().addListener((_, _, value) -> {
                     if (value == null) return;
                     try {
                         assertFalse(result.isSubmitting());
                         if (outcomes.incrementAndGet() == 1) {
                             result.setValues(Map.of("name", "second submission"));
-                            result.setAsyncSubmitHandler(values -> retry);
+                            result.setAsyncSubmitHandler(_ -> retry);
                             assertTrue(result.submit());
                         } else finished.complete(null);
                     } catch (Throwable failure) { finished.completeExceptionally(failure); }
@@ -308,10 +316,10 @@ class FormAsyncTest {
             var done = onFx(() -> {
                 Form form = form(fixture);
                 reference.set(form);
-                form.setAsyncSubmitHandler(values -> immediate(FormSubmitResult.success()));
-                form.submittingProperty().addListener((observable, oldValue, busy) -> {
+                form.setAsyncSubmitHandler(_ -> immediate(FormSubmitResult.success()));
+                form.submittingProperty().addListener((_, _, busy) -> {
                     if (!busy && idleTransitions.getAndIncrement() == 0) {
-                        form.setAsyncSubmitHandler(values -> retry);
+                        form.setAsyncSubmitHandler(_ -> retry);
                         form.submit();
                     }
                 });
@@ -345,7 +353,7 @@ class FormAsyncTest {
                 navigation.set(new WindowNavigation(pages, page -> root.getChildren().setAll(page)));
                 navigation.get().navigate("edit", null);
                 form.setValues(Map.of("name", "Ada"));
-                form.setAsyncSubmitHandler(values -> task);
+                form.setAsyncSubmitHandler(_ -> task);
                 var completed = completion(form);
                 assertTrue(form.submit());
                 navigation.get().navigate("other", null);
@@ -381,7 +389,7 @@ class FormAsyncTest {
                 window.setScene(new Scene(form));
                 window.show();
                 stage.set(window);
-                form.setAsyncSubmitHandler(values -> task);
+                form.setAsyncSubmitHandler(_ -> task);
                 var completed = completion(form);
                 assertTrue(form.submit());
                 form.getItems().setAll(named(new TextFormItem(), "name"));
@@ -405,8 +413,8 @@ class FormAsyncTest {
         try (var fixture = fixture()) {
             onFx(() -> {
                 Form first = form(fixture), second = form(fixture);
-                first.setAsyncSubmitHandler(values -> new ControlledTask(FormSubmitResult.success()));
-                second.setAsyncSubmitHandler(values -> new ControlledTask(FormSubmitResult.success()));
+                first.setAsyncSubmitHandler(_ -> new ControlledTask(FormSubmitResult.success()));
+                second.setAsyncSubmitHandler(_ -> new ControlledTask(FormSubmitResult.success()));
                 assertTrue(first.submit());
                 assertTrue(second.submit());
                 assertEquals(2, fixture.tasks().getTasks().size());
@@ -426,7 +434,7 @@ class FormAsyncTest {
             ControlledTask task = new ControlledTask(FormSubmitResult.success());
             Form form = onFx(() -> {
                 Form result = form(fixture);
-                result.setAsyncSubmitHandler(values -> task);
+                result.setAsyncSubmitHandler(_ -> task);
                 return result;
             });
             var done = onFx(() -> {

@@ -4,6 +4,8 @@ import javafx.event.Event;
 import javafx.event.EventTarget;
 import javafx.event.EventType;
 
+import java.util.Map;
+
 public class FormSubmitEvent extends Event {
     public static final EventType<FormSubmitEvent> FORM_SUBMIT = new EventType<>(Event.ANY, "FORM_SUBMIT");
     private final FormSnapshot snapshot;
@@ -21,7 +23,10 @@ public class FormSubmitEvent extends Event {
 
     public FormSnapshot getSnapshot() { return snapshot; }
     public Object[] getValues() { return snapshot.getValues(); }
-    public java.util.Map<String, Object> getNamedValues() { return snapshot.getNamedValues(); }
+
+    public Map<String, Object> getNamedValues() {
+        return snapshot.getNamedValues();
+    }
     public Object getValue(String name) { return snapshot.getValue(name); }
 
     public Object getValue(int index) {

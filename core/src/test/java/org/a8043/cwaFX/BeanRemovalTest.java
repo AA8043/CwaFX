@@ -1,5 +1,6 @@
 package org.a8043.cwaFX;
 
+import org.a8043.cwaFX.events.NewBeanEvent;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,7 +37,7 @@ class BeanRemovalTest {
         BeanKey key = new BeanKey(EqualBean.class, "bean");
         context.addBean(key, new EqualBean());
         app.addOnEvent(event -> {
-            if (event instanceof org.a8043.cwaFX.events.NewBeanEvent added) {
+            if (event instanceof NewBeanEvent added) {
                 context.removeBean(key, added.getObject());
                 throw new IllegalStateException("callback failed after removal");
             }

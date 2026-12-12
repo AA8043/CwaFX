@@ -41,8 +41,8 @@ public final class CommandRegistry implements AutoCloseable {
         Objects.requireNonNull(definition, "Definition");
         synchronized (lock) {
             if (closed) throw new IllegalStateException("Command registry is closed.");
-            if (definitions.putIfAbsent(definition.descriptor().id(), definition) != null) {
-                throw new IllegalArgumentException("Duplicate command: " + definition.descriptor().id());
+            if (definitions.putIfAbsent(definition.getDescriptor().getId(), definition) != null) {
+                throw new IllegalArgumentException("Duplicate command: " + definition.getDescriptor().getId());
             }
         }
         refresh();
@@ -58,7 +58,9 @@ public final class CommandRegistry implements AutoCloseable {
 
     /** An immutable snapshot containing no callbacks. */
     public List<CommandDescriptor> getCommands() {
-        synchronized (lock) { return definitions.values().stream().map(CommandDefinition::descriptor).toList(); }
+        synchronized (lock) {
+            return definitions.values().stream().map(CommandDefinition::getDescriptor).toList();
+        }
     }
 
     public ReadOnlyLongProperty revisionProperty() { return revision.getReadOnlyProperty(); }
@@ -78,7 +80,9 @@ public final class CommandRegistry implements AutoCloseable {
             definition = definitions.get(id);
         }
         if (definition == null || invalidWindow(context)) return false;
-        try { return definition.available().test(context); }
+        try {
+            return definition.getAvailable().test(context);
+        }
         catch (RuntimeException failure) {
             log.error("Command availability failed: {}", id, failure);
             return false;
@@ -103,7 +107,11 @@ public final class CommandRegistry implements AutoCloseable {
             }
             pending.add(result);
         }
-        result.whenComplete((value, failure) -> { synchronized (lock) { pending.remove(result); } });
+        result.whenComplete((_, _) -> {
+            synchronized (lock) {
+                pending.remove(result);
+            }
+        });
         try { CwaPlatform.runOnFxThread(() -> {
             try { begin(id, snapshot, context, result); }
             catch (Throwable failure) {
@@ -131,11 +139,14 @@ public final class CommandRegistry implements AutoCloseable {
         Map<String, Object> values = new LinkedHashMap<>();
         Map<String, String> errors = new LinkedHashMap<>();
         Set<String> names = new HashSet<>();
-        for (CommandParameter parameter : definition.descriptor().parameters()) {
-            names.add(parameter.name());
-            Object value = arguments.containsKey(parameter.name()) ? arguments.get(parameter.name()) : parameter.defaultValue();
-            try { values.put(parameter.name(), parameter.normalize(value)); }
-            catch (IllegalArgumentException failure) { errors.put(parameter.name(), failure.getMessage()); }
+        for (CommandParameter parameter : definition.getDescriptor().getParameters()) {
+            names.add(parameter.getName());
+            Object value = arguments.containsKey(parameter.getName()) ? arguments.get(parameter.getName()) : parameter.getDefaultValue();
+            try {
+                values.put(parameter.getName(), parameter.normalize(value));
+            } catch (IllegalArgumentException failure) {
+                errors.put(parameter.getName(), failure.getMessage());
+            }
         }
         for (String name : arguments.keySet()) {
             if (!names.contains(name)) errors.put(name == null ? "<null>" : name, "command.validation.unknown");
@@ -146,7 +157,7 @@ public final class CommandRegistry implements AutoCloseable {
         }
         if (invalidWindow(context)) { result.complete(CommandResult.of(CommandResult.Code.UNAVAILABLE)); return; }
         try {
-            if (!definition.available().test(context)) {
+            if (!definition.getAvailable().test(context)) {
                 result.complete(CommandResult.of(CommandResult.Code.UNAVAILABLE)); return;
             }
         } catch (RuntimeException failure) {
@@ -154,7 +165,7 @@ public final class CommandRegistry implements AutoCloseable {
             result.complete(CommandResult.of(CommandResult.Code.FAILED));
             return;
         }
-        if (definition.descriptor().requiresConfirmation() && !context.confirmed()) {
+        if (definition.getDescriptor().getRequiresConfirmation() && !context.getConfirmed()) {
             result.complete(CommandResult.of(CommandResult.Code.CONFIRMATION_REQUIRED)); return;
         }
         Invocation invocation = new Invocation(id, result);
@@ -167,24 +178,26 @@ public final class CommandRegistry implements AutoCloseable {
             }
         }
         Map<String, Object> validated = Collections.unmodifiableMap(values);
-        if (definition.descriptor().thread() == CommandDescriptor.ExecutionThread.BACKGROUND) {
+        if (definition.getDescriptor().getThread() == CommandDescriptor.ExecutionThread.BACKGROUND) {
             Task<Object> task = new Task<>() {
                 @Override protected Object call() throws Exception {
-                    updateTitle(definition.descriptor().title());
-                    return definition.handler().execute(context, validated);
+                    updateTitle(definition.getDescriptor().getTitle());
+                    return definition.getHandler().execute(context, validated);
                 }
             };
             invocation.task = task;
-            task.setOnSucceeded(event -> finish(invocation, CommandResult.success(task.getValue())));
-            task.setOnCancelled(event -> finish(invocation, CommandResult.of(CommandResult.Code.CANCELLED)));
-            task.setOnFailed(event -> fail(invocation, task.getException()));
+            task.setOnSucceeded(_ -> finish(invocation, CommandResult.success(task.getValue())));
+            task.setOnCancelled(_ -> finish(invocation, CommandResult.of(CommandResult.Code.CANCELLED)));
+            task.setOnFailed(_ -> fail(invocation, task.getException()));
             try { tasks.executeTask(task); }
             catch (RuntimeException failure) { fail(invocation, failure); }
             refresh();
         } else {
             refresh();
             synchronized (lock) { if (closed) return; }
-            try { finish(invocation, CommandResult.success(definition.handler().execute(context, validated))); }
+            try {
+                finish(invocation, CommandResult.success(definition.getHandler().execute(context, validated)));
+            }
             catch (Exception failure) { fail(invocation, failure); }
             catch (Error failure) { fail(invocation, failure); throw failure; }
         }
@@ -226,7 +239,7 @@ public final class CommandRegistry implements AutoCloseable {
     }
 
     private static boolean invalidWindow(CommandContext context) {
-        return context.window() != null && context.window().isDisposed();
+        return context.getWindow() != null && context.getWindow().isDisposed();
     }
 
     private static void requireFxThread() {

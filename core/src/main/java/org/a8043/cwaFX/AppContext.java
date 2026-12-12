@@ -1,9 +1,10 @@
 package org.a8043.cwaFX;
 
+import javafx.application.Platform;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import lombok.Value;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
 import org.a8043.cwaFX.events.NewBeanEvent;
@@ -22,7 +23,6 @@ import java.util.stream.Collectors;
  * Ordinary background readers wait for readiness; the FX thread fails fast rather than
  * waiting for another lifecycle. Framework callbacks in the same lifecycle may reenter.
  */
-@Slf4j
 @RequiredArgsConstructor
 @Getter
 public class AppContext {
@@ -168,7 +168,7 @@ public class AppContext {
     }
 
     private static <T> T await(CompletableFuture<T> future, String description) {
-        if (!future.isDone() && javafx.application.Platform.isFxApplicationThread()) {
+        if (!future.isDone() && Platform.isFxApplicationThread()) {
             throw new IllegalStateException("JavaFX thread cannot wait for " + description);
         }
         try { return future.get(); }
@@ -575,9 +575,9 @@ public class AppContext {
         }
         String details = injectionFailures.entrySet().stream()
             .map(entry -> entry.getKey().getObject().getClass().getName() + "."
-                + entry.getKey().getField().getName() + " -> "
-                + entry.getKey().getField().getType().getTypeName() + " named '"
-                + entry.getValue().name() + "'")
+                          + entry.getKey().getField().getName() + " -> "
+                          + entry.getKey().getField().getType().getTypeName() + " named '"
+                          + entry.getValue().getName() + "'")
             .sorted()
             .collect(Collectors.joining(", "));
         throw new IllegalStateException("Unresolved required @Autowired dependencies: " + details);
@@ -673,11 +673,32 @@ public class AppContext {
 
     /**
      * Resolution information for a field whose required dependency is not yet available.
-     *
-     * @param name the dependency name
-     * @param explicitName whether the annotation supplied the name
-     * @param typeFallback whether unique-type lookup is allowed
      */
-    public record PendingDependency(String name, boolean explicitName, boolean typeFallback) {
+    @Value
+    public static class PendingDependency {
+        String name;
+        @Getter(AccessLevel.NONE)
+        boolean explicitName;
+        @Getter(AccessLevel.NONE)
+        boolean typeFallback;
+
+        /**
+         * @param name         the dependency name
+         * @param explicitName whether the annotation supplied the name
+         * @param typeFallback whether unique-type lookup is allowed
+         */
+        public PendingDependency(String name, boolean explicitName, boolean typeFallback) {
+            this.name = name;
+            this.explicitName = explicitName;
+            this.typeFallback = typeFallback;
+        }
+
+        public boolean getExplicitName() {
+            return explicitName;
+        }
+
+        public boolean getTypeFallback() {
+            return typeFallback;
+        }
     }
 }

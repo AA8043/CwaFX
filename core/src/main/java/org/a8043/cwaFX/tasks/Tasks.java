@@ -1,19 +1,21 @@
 package org.a8043.cwaFX.tasks;
 
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.concurrent.WorkerStateEvent;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.a8043.cwaFX.CwaPlatform;
 import org.a8043.cwaFX.CwaFX;
+import org.a8043.cwaFX.CwaPlatform;
 import org.a8043.cwaFX.events.DestroyEvent;
 
+import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -57,12 +59,12 @@ public class Tasks implements AutoCloseable {
      */
     public void executeTask(Task<?> task) {
         if (closed.get()) throw new RejectedExecutionException("The task manager is closed.");
-        task.addEventHandler(WorkerStateEvent.WORKER_STATE_CANCELLED, e -> removeTask(task));
-        task.addEventHandler(WorkerStateEvent.WORKER_STATE_FAILED, e -> {
+        task.addEventHandler(WorkerStateEvent.WORKER_STATE_CANCELLED, _ -> removeTask(task));
+        task.addEventHandler(WorkerStateEvent.WORKER_STATE_FAILED, _ -> {
             log.error("Task failed: {}", task.getTitle(), task.getException());
             removeTask(task);
         });
-        task.addEventHandler(WorkerStateEvent.WORKER_STATE_SUCCEEDED, e -> removeTask(task));
+        task.addEventHandler(WorkerStateEvent.WORKER_STATE_SUCCEEDED, _ -> removeTask(task));
         boolean tracked = CwaPlatform.runOnFxThread(() -> {
             if (closed.get()) return false;
             tasks.add(task);
@@ -78,7 +80,7 @@ public class Tasks implements AutoCloseable {
     }
 
     private void removeTask(Task<?> task) {
-        if (javafx.application.Platform.isFxApplicationThread()) {
+        if (Platform.isFxApplicationThread()) {
             tasks.remove(task);
         } else if (!closed.get()) {
             CwaPlatform.runOnFxThread(() -> {
@@ -101,11 +103,11 @@ public class Tasks implements AutoCloseable {
 
         Runnable clearTasks = () -> {
             // Cancellation handlers synchronously remove tasks from the observed list on FX.
-            if (cancelOnShutdown) java.util.List.copyOf(tasks).forEach(Task::cancel);
+            if (cancelOnShutdown) List.copyOf(tasks).forEach(Task::cancel);
             tasks.clear();
         };
         try {
-            if (javafx.application.Platform.isFxApplicationThread()) {
+            if (Platform.isFxApplicationThread()) {
                 clearTasks.run();
             } else if (CwaFX.getInstance() != null) {
                 try {

@@ -1,5 +1,7 @@
 package org.a8043.cwaFX.window;
 
+import animatefx.animation.AnimationFX;
+import cn.hutool.json.JSONObject;
 import javafx.animation.Animation;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
@@ -17,6 +19,7 @@ import org.a8043.cwaFX.CwaFX;
 import org.a8043.cwaFX.I18n;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.KeyPressEvent;
+import org.a8043.cwaFX.events.NewBeanEvent;
 import org.a8043.cwaFX.keyMapping.KeyMapping;
 import org.a8043.cwaFX.keyMapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageDefinition;
@@ -30,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -79,7 +83,7 @@ class WindowLifecycleTest {
                     assertEquals(left, AnchorPane.getLeftAnchor(modal));
                     assertEquals(top, AnchorPane.getTopAnchor(modal));
                     assertFalse(window.getPane().getChildren().contains(controller.getModalPane()));
-                    assertTrue(((java.util.Set<?>) field(window, "modals")).isEmpty());
+                    assertTrue(((Set<?>) field(window, "modals")).isEmpty());
                     assertEquals(1, callbacks.get());
                 }
             } finally { window.dispose(); }
@@ -164,8 +168,8 @@ class WindowLifecycleTest {
             assertNull(timer.getOnFinished());
             assertNull(field(notice, "animation"));
             assertNull(field(modal, "animation"));
-            assertTrue(((java.util.Set<?>) field(window, "modals")).isEmpty());
-            assertTrue(((java.util.Set<?>) field(window, "notifications")).isEmpty());
+            assertTrue(((Set<?>) field(window, "modals")).isEmpty());
+            assertTrue(((Set<?>) field(window, "notifications")).isEmpty());
             assertNull(window.getStage().getScene());
             assertTrue(window.getPane().getChildren().isEmpty());
             assertTrue(fixture.creator.getWindows().isEmpty());
@@ -194,7 +198,7 @@ class WindowLifecycleTest {
             Window replacement = fixture.create("main");
             old.dispose();
             assertSame(replacement, fixture.app.getContext().findBeanExact(Window.class, "main"));
-            assertEquals(java.util.List.of(replacement), fixture.creator.getWindows());
+            assertEquals(List.of(replacement), fixture.creator.getWindows());
             replacement.dispose();
             Window reopened = fixture.create("main");
             assertEquals(replacement.getStatus().getWidth(), reopened.getStage().getWidth());
@@ -209,13 +213,13 @@ class WindowLifecycleTest {
             Fixture fixture = fixture();
             Window previous = fixture.create("main");
             fixture.app.addOnEvent(event -> {
-                if (event instanceof org.a8043.cwaFX.events.NewBeanEvent added
+                if (event instanceof NewBeanEvent added
                     && added.getObject() instanceof Window) {
                     throw new IllegalStateException("Registration failed");
                 }
             });
             assertThrows(IllegalStateException.class, () -> fixture.create("main"));
-            assertEquals(java.util.List.of(previous), fixture.creator.getWindows());
+            assertEquals(List.of(previous), fixture.creator.getWindows());
             assertSame(previous, fixture.app.getContext().findBeanExact(Window.class, "main"));
             previous.dispose();
             return null;
@@ -238,7 +242,7 @@ class WindowLifecycleTest {
             assertTrue(first.isDisposed());
             assertTrue(second.isDisposed());
             assertTrue(fixture.creator.getWindows().isEmpty());
-            var saved = new cn.hutool.json.JSONObject(Files.readString(directory.resolve("windowStatus.json")));
+            var saved = new JSONObject(Files.readString(directory.resolve("windowStatus.json")));
             assertNotNull(saved.getJSONObject("first"), saved.toString());
             assertEquals(expectedWidth, saved.getJSONObject("first").getDouble("width"));
             fixture.app.notifyEvent(new DestroyEvent());
@@ -258,12 +262,12 @@ class WindowLifecycleTest {
             assertNotNull(opening);
             NotificationController notice = window.showNotification("info", "Title", "Content");
             notice.close();
-            var exit = (animatefx.animation.AnimationFX) field(notice, "animation");
+            var exit = (AnimationFX) field(notice, "animation");
             window.dispose();
             assertEquals(Animation.Status.STOPPED, opening.getStatus());
             assertEquals(Animation.Status.STOPPED, exit.getTimeline().getStatus());
             PauseTransition delay = new PauseTransition(Duration.millis(300));
-            delay.setOnFinished(event -> done.complete(null));
+            delay.setOnFinished(_ -> done.complete(null));
             delay.play();
             return null;
         });
@@ -285,7 +289,7 @@ class WindowLifecycleTest {
             assertEquals(expected, window.getStatus());
             assertTrue(window.getStage().isMaximized());
             fixture.app.notifyEvent(new DestroyEvent());
-            var saved = new cn.hutool.json.JSONObject(Files.readString(directory.resolve("windowStatus.json")));
+            var saved = new JSONObject(Files.readString(directory.resolve("windowStatus.json")));
             assertEquals(expected, saved.getJSONObject("main").toBean(WindowStatus.class));
             assertEquals(100, saved.getJSONObject("other").getInt("x"));
             return null;
@@ -318,7 +322,7 @@ class WindowLifecycleTest {
                 assertEquals(second.getStatus(), fixture.creator.getStatusJson()
                     .getJSONObject("main").toBean(WindowStatus.class));
                 fixture.app.notifyEvent(new DestroyEvent());
-                var saved = new cn.hutool.json.JSONObject(Files.readString(directory.resolve("windowStatus.json")));
+                var saved = new JSONObject(Files.readString(directory.resolve("windowStatus.json")));
                 assertFalse(saved.containsKey("unused"));
                 assertEquals(second.getStatus(), saved.getJSONObject("main").toBean(WindowStatus.class));
             } finally {
@@ -452,7 +456,7 @@ class WindowLifecycleTest {
         CompletableFuture<Void> settled = new CompletableFuture<>();
         onFx(() -> {
             PauseTransition delay = new PauseTransition(Duration.millis(250));
-            delay.setOnFinished(event -> settled.complete(null));
+            delay.setOnFinished(_ -> settled.complete(null));
             delay.play();
             return null;
         });

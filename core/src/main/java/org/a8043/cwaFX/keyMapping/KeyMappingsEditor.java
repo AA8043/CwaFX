@@ -1,8 +1,10 @@
 package org.a8043.cwaFX.keyMapping;
 
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
 import javafx.event.EventHandler;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
@@ -36,9 +38,9 @@ public final class KeyMappingsEditor extends VBox implements AutoCloseable {
     private final MaterialButton resetAll = new MaterialButton(I18n.get("keys.resetAll"));
     private final CheckBox confirm = new CheckBox(I18n.get("keys.confirm"));
     private boolean closed;
-    private final ListChangeListener<KeyMapping> changed = change -> refresh();
+    private final ListChangeListener<KeyMapping> changed = _ -> refresh();
     private final EventHandler<KeyEvent> capture = this::capture;
-    private final javafx.beans.value.ChangeListener<Scene> sceneChanged = (observable, previous, current) -> {
+    private final ChangeListener<Scene> sceneChanged = (_, previous, current) -> {
         cancelRecording();
         if (previous != null) previous.removeEventFilter(KeyEvent.ANY, capture);
         if (current != null && !this.closed) current.addEventFilter(KeyEvent.ANY, capture);
@@ -60,14 +62,14 @@ public final class KeyMappingsEditor extends VBox implements AutoCloseable {
         list.setId("keys-list");
         list.setMinHeight(70);
         list.setPrefHeight(200);
-        list.setCellFactory(view -> new ListCell<>() {
+        list.setCellFactory(_ -> new ListCell<>() {
             @Override protected void updateItem(KeyMapping item, boolean empty) {
                 super.updateItem(item, empty);
                 setText(empty || item == null ? null : label(item) + "  ·  " + display(item.getKey())
                     + (item.isOverridden() ? "  (" + I18n.get("keys.overridden") + ")" : ""));
             }
         });
-        list.getSelectionModel().selectedItemProperty().addListener((observable, old, value) -> {
+        list.getSelectionModel().selectedItemProperty().addListener((_, _, value) -> {
             if (refreshing) return;
             cancelRecording();
             selectedName = value == null ? null : value.getName();
@@ -91,7 +93,7 @@ public final class KeyMappingsEditor extends VBox implements AutoCloseable {
         resetAll.setId("keys-reset-all");
         confirm.setId("keys-confirm");
         confirm.setWrapText(true);
-        record.setOnAction(event -> {
+        record.setOnAction(_ -> {
             if (recording) cancelRecording();
             else {
                 beforeRecording = candidate;
@@ -103,7 +105,7 @@ public final class KeyMappingsEditor extends VBox implements AutoCloseable {
                 input.requestFocus();
             }
         });
-        apply.setOnAction(event -> {
+        apply.setOnAction(_ -> {
             if (candidate == null || selectedName == null || recording) return;
             if (!mappings.getConflicts(selectedName, candidate).isEmpty() && !confirm.isSelected()) return;
             KeyCombination accepted = candidate;
@@ -111,18 +113,18 @@ public final class KeyMappingsEditor extends VBox implements AutoCloseable {
             confirm.setSelected(false);
             mappings.setKey(selectedName, accepted);
         });
-        reset.setOnAction(event -> {
+        reset.setOnAction(_ -> {
             if (selectedName == null) return;
             cancelRecording();
             candidate = null;
             mappings.resetToDefault(selectedName);
         });
-        resetAll.setOnAction(event -> {
+        resetAll.setOnAction(_ -> {
             cancelRecording();
             candidate = null;
             mappings.resetAllToDefaults();
         });
-        confirm.selectedProperty().addListener((observable, old, value) -> updateApply());
+        confirm.selectedProperty().addListener((_, _, _) -> updateApply());
         HBox entry = new HBox(8, input, record);
         HBox.setHgrow(input, Priority.ALWAYS);
         FlowPane actions = new FlowPane(8, 8, apply, reset, resetAll);
@@ -173,7 +175,7 @@ public final class KeyMappingsEditor extends VBox implements AutoCloseable {
             List<KeyMappingConflict> overlaps = mappings.getConflicts(selectedName,
                 candidate == null ? selected.getKey() : candidate);
             conflicts.setText(overlaps.isEmpty() ? I18n.get("keys.noConflict") : I18n.get("keys.conflict",
-                String.join(", ", overlaps.stream().map(c -> label(c.second()) + " [" + c.second().getName() + "]").toList())));
+                String.join(", ", overlaps.stream().map(c -> label(c.getSecond()) + " [" + c.getSecond().getName() + "]").toList())));
             visible(confirm, candidate != null && !overlaps.isEmpty());
         }
         updateApply();
@@ -231,7 +233,7 @@ public final class KeyMappingsEditor extends VBox implements AutoCloseable {
         return key.getName();
     }
 
-    private static void visible(javafx.scene.Node node, boolean value) {
+    private static void visible(Node node, boolean value) {
         node.setVisible(value);
         node.setManaged(value);
     }

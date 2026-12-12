@@ -1,11 +1,11 @@
 package org.a8043.cwaFX;
 
-import lombok.extern.slf4j.Slf4j;
+import javafx.application.Platform;
 import org.a8043.cwaFX.annotations.bean.OnFXThread;
 
 import java.lang.annotation.Annotation;
-import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -13,7 +13,6 @@ import java.util.stream.Stream;
 /**
  * Reflection helpers used by framework lifecycle and event callbacks.
  */
-@Slf4j
 public class Util {
     /**
      * Finds directly declared methods carrying the specified annotation.
@@ -43,7 +42,7 @@ public class Util {
         method.setAccessible(true);
         Runnable invocation = () -> invoke(method, object, args);
         if (method.isAnnotationPresent(OnFXThread.class)
-            && !javafx.application.Platform.isFxApplicationThread()) {
+            && !Platform.isFxApplicationThread()) {
             CwaPlatform.runOnFxThread(() -> {
                 invocation.run();
                 return null;

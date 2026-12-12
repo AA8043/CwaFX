@@ -114,7 +114,7 @@ class WindowsTitleBarNativeTest {
         public int DwmSetWindowAttribute(HWND window, int id, Pointer value, int size) {
             int result = nativeDwm.DwmSetWindowAttribute(window, id, value, size);
             if (result >= 0)
-                attributes.computeIfAbsent(Pointer.nativeValue(window.getPointer()), key -> new HashMap<>())
+                attributes.computeIfAbsent(Pointer.nativeValue(window.getPointer()), _ -> new HashMap<>())
                     .put(id, value.getInt(0));
             return result;
         }

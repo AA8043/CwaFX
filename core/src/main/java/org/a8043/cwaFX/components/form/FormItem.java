@@ -13,6 +13,11 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import lombok.EqualsAndHashCode;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.LocalDate;
+import java.util.UUID;
+
 /**
  * Base configuration and rendering contract for an item displayed by a {@link Form}.
  */
@@ -51,7 +56,7 @@ public abstract class FormItem {
     private Node control;
 
     protected FormItem() {
-        InvalidationListener listener = observable -> requestRebuild();
+        InvalidationListener listener = _ -> requestRebuild();
         labelKey.addListener(listener);
         helperTextKey.addListener(listener);
         required.addListener(listener);
@@ -81,9 +86,9 @@ public abstract class FormItem {
         if (value == null || value instanceof String || value instanceof Boolean
             || value instanceof Character || value instanceof Byte || value instanceof Short
             || value instanceof Integer || value instanceof Long || value instanceof Float
-            || value instanceof Double || value instanceof java.math.BigInteger
-            || value instanceof java.math.BigDecimal || value instanceof java.time.LocalDate
-            || value instanceof java.util.UUID || value instanceof Enum<?>) return value;
+            || value instanceof Double || value instanceof BigInteger
+            || value instanceof BigDecimal || value instanceof LocalDate
+            || value instanceof UUID || value instanceof Enum<?>) return value;
         throw new IllegalArgumentException("Custom mutable values require FormItem.copyValue");
     }
 

@@ -16,6 +16,7 @@ import org.a8043.cwaFX.events.DestroyEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 @Getter
 @Setter
@@ -118,7 +119,7 @@ public class WindowCreator {
      */
     public Window create(String name, String titleKey, int defaultWidth, int defaultHeight, WindowOptions options) {
         Window.requireFxThread();
-        java.util.Objects.requireNonNull(options, "options");
+        Objects.requireNonNull(options, "options");
         if (disposed) throw new IllegalStateException("Window creator has been disposed.");
         WindowStatus saved = statusJson.containsKey(name)
             ? statusJson.getJSONObject(name).toBean(WindowStatus.class) : null;
@@ -173,7 +174,7 @@ public class WindowCreator {
         if (disposed) throw new IllegalStateException("Window creator has been disposed.");
         statusJson.remove(name);
         for (Window window : List.copyOf(windows)) {
-            if (java.util.Objects.equals(window.getName(), name)) window.resetPlacement();
+            if (Objects.equals(window.getName(), name)) window.resetPlacement();
         }
     }
 

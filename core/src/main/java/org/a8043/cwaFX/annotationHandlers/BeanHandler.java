@@ -11,6 +11,7 @@ import org.a8043.cwaFX.events.*;
 import org.a8043.cwaFX.userEvent.UserEventWrapper;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.Map;
 
@@ -116,9 +117,9 @@ public class BeanHandler implements AnnotationHandler<Bean> {
             Field field = accessor.getField();
             if (!newBean.getKey().getClazz().equals(field.getType())) continue;
 
-            boolean exactName = newBean.getKey().getName().equalsIgnoreCase(pending.name());
+            boolean exactName = newBean.getKey().getName().equalsIgnoreCase(pending.getName());
             Object dependency = exactName ? newBean.getObject() : null;
-            if (dependency == null && pending.typeFallback()) {
+            if (dependency == null && pending.getTypeFallback()) {
                 dependency = context.findBean(field.getType(), "");
             }
             if (dependency != null) {
@@ -130,7 +131,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
 
     private static void destroyBeans(Class<?> clazz, AppContext context) {
         Throwable failure = null;
-        for (java.lang.reflect.Method method : context.getClasses().getMethods(clazz, PreDestroy.class)) {
+        for (Method method : context.getClasses().getMethods(clazz, PreDestroy.class)) {
             for (Object bean : context.getBeans(clazz)) {
                 try {
                     Util.invokeMethod(method, bean);

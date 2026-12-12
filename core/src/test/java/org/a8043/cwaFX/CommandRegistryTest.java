@@ -1,7 +1,10 @@
 package org.a8043.cwaFX;
 
 import javafx.application.Platform;
-import org.a8043.cwaFX.commands.*;
+import javafx.scene.control.Label;
+import org.a8043.cwaFX.commands.CommandContext;
+import org.a8043.cwaFX.commands.CommandDefinition;
+import org.a8043.cwaFX.commands.CommandParameter;
 import org.a8043.cwaFX.examples.CommandExamples;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.junit.jupiter.api.BeforeAll;
@@ -10,13 +13,17 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.util.*;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.*;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.a8043.cwaFX.CommandTestSupport.*;
-import static org.a8043.cwaFX.commands.CommandResult.Code.*;
 import static org.a8043.cwaFX.commands.CommandParameter.Type.*;
+import static org.a8043.cwaFX.commands.CommandResult.Code.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Timeout(20)
@@ -27,7 +34,7 @@ class CommandRegistryTest {
     @Test void registrationExposesImmutableSnapshotsAndRejectsDuplicateIds() throws Exception {
         try (var fixture = fixture(directory)) {
             var registry = fixture.registry();
-            var definition = CommandDefinition.builder("app.test", "Test").handler((context, args) -> null);
+            var definition = CommandDefinition.builder("app.test", "Test").handler((_, _) -> null);
             onFx(() -> {
                 registry.register(definition);
                 var snapshot = registry.getCommands();
@@ -38,7 +45,7 @@ class CommandRegistryTest {
                 assertEquals(1, snapshot.size());
                 return null;
             });
-            assertEquals(NOT_FOUND, await(registry.execute("app.test", Map.of())).code());
+            assertEquals(NOT_FOUND, await(registry.execute("app.test", Map.of())).getCode());
             assertThrows(IllegalStateException.class, () -> registry.register(definition));
         }
     }
@@ -48,10 +55,10 @@ class CommandRegistryTest {
             AtomicInteger calls = new AtomicInteger();
             onFx(() -> {
                 fixture.registry().register(CommandDefinition.builder("args", "Arguments")
-                    .parameters(CommandParameter.required("name", "Name", STRING),
+                    .parameters(CommandParameter.getRequired("name", "Name", STRING),
                         CommandParameter.optional("count", "Count", INTEGER, 2),
                         CommandParameter.optional("nullable", "Nullable", BOOLEAN, null))
-                    .handler((context, args) -> {
+                    .handler((_, args) -> {
                         assertTrue(Platform.isFxApplicationThread());
                         assertEquals(2L, args.get("count"));
                         assertTrue(args.containsKey("nullable"));
@@ -63,12 +70,12 @@ class CommandRegistryTest {
                 return null;
             });
             var invalid = await(fixture.registry().execute("args", Map.of("extra", "x", "count", "bad")));
-            assertEquals(INVALID_ARGUMENTS, invalid.code());
-            assertEquals(Set.of("name", "count", "extra"), invalid.parameterErrors().keySet());
+            assertEquals(INVALID_ARGUMENTS, invalid.getCode());
+            assertEquals(Set.of("name", "count", "extra"), invalid.getParameterErrors().keySet());
             assertEquals(0, calls.get());
             var valid = await(fixture.registry().execute("args", Map.of("name", "Ada")));
-            assertEquals(SUCCESS, valid.code());
-            assertEquals("Ada", valid.value());
+            assertEquals(SUCCESS, valid.getCode());
+            assertEquals("Ada", valid.getValue());
             assertEquals(1, calls.get());
         }
     }
@@ -79,25 +86,32 @@ class CommandRegistryTest {
             AtomicInteger calls = new AtomicInteger();
             onFx(() -> {
                 fixture.registry().register(CommandDefinition.builder("guarded", "Guarded")
-                    .availableWhen(context -> { assertTrue(Platform.isFxApplicationThread()); return enabled.get(); })
-                    .requiresConfirmation().handler((context, args) -> calls.incrementAndGet()));
+                    .availableWhen(_ -> {
+                        assertTrue(Platform.isFxApplicationThread());
+                        return enabled.get();
+                    })
+                    .requiresConfirmation().handler((_, _) -> calls.incrementAndGet()));
                 fixture.registry().register(CommandDefinition.builder("failure", "Failure")
-                    .handler((context, args) -> { throw new IllegalStateException("secret=should-not-leak"); }));
+                    .handler((_, _) -> {
+                        throw new IllegalStateException("secret=should-not-leak");
+                    }));
                 fixture.registry().register(CommandDefinition.builder("predicate", "Predicate")
-                    .availableWhen(context -> { throw new IllegalStateException("broken"); })
-                    .handler((context, args) -> null));
+                    .availableWhen(_ -> {
+                        throw new IllegalStateException("broken");
+                    })
+                    .handler((_, _) -> null));
                 return null;
             });
-            assertEquals(UNAVAILABLE, await(fixture.registry().execute("guarded", Map.of())).code());
+            assertEquals(UNAVAILABLE, await(fixture.registry().execute("guarded", Map.of())).getCode());
             enabled.set(true);
-            assertEquals(CONFIRMATION_REQUIRED, await(fixture.registry().execute("guarded", Map.of())).code());
+            assertEquals(CONFIRMATION_REQUIRED, await(fixture.registry().execute("guarded", Map.of())).getCode());
             assertEquals(0, calls.get());
-            assertEquals(SUCCESS, await(fixture.registry().execute("guarded", Map.of(), CommandContext.EMPTY.withConfirmation())).code());
+            assertEquals(SUCCESS, await(fixture.registry().execute("guarded", Map.of(), CommandContext.EMPTY.withConfirmation())).getCode());
             assertEquals(1, calls.get());
             var failed = await(fixture.registry().execute("failure", Map.of()));
-            assertEquals(FAILED, failed.code());
+            assertEquals(FAILED, failed.getCode());
             assertFalse(failed.toString().contains("secret"));
-            assertEquals(FAILED, await(fixture.registry().execute("predicate", Map.of())).code());
+            assertEquals(FAILED, await(fixture.registry().execute("predicate", Map.of())).getCode());
         }
     }
 
@@ -106,7 +120,7 @@ class CommandRegistryTest {
             CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
             onFx(() -> {
                 fixture.registry().register(CommandDefinition.builder("work", "Work").background()
-                    .handler((context, args) -> {
+                    .handler((_, _) -> {
                         assertFalse(Platform.isFxApplicationThread());
                         started.countDown();
                         assertTrue(release.await(5, TimeUnit.SECONDS));
@@ -117,16 +131,16 @@ class CommandRegistryTest {
             try {
                 var result = fixture.registry().execute("work", Map.of());
                 assertTrue(started.await(5, TimeUnit.SECONDS));
-                assertEquals(BUSY, await(fixture.registry().execute("work", Map.of())).code());
+                assertEquals(BUSY, await(fixture.registry().execute("work", Map.of())).getCode());
                 onFx(() -> {
                     assertFalse(fixture.registry().isAvailable("work", CommandContext.EMPTY));
                     assertEquals(1, fixture.tasks().getTasks().size());
                     fixture.registry().unregister("work");
                     return null;
                 });
-                assertEquals(NOT_FOUND, await(fixture.registry().execute("work", Map.of())).code());
+                assertEquals(NOT_FOUND, await(fixture.registry().execute("work", Map.of())).getCode());
                 release.countDown();
-                assertEquals(42, await(result).value());
+                assertEquals(42, await(result).getValue());
                 onFx(() -> { assertTrue(fixture.tasks().getTasks().isEmpty()); return null; });
             } finally { release.countDown(); }
         }
@@ -137,7 +151,7 @@ class CommandRegistryTest {
             CountDownLatch started = new CountDownLatch(1);
             onFx(() -> {
                 fixture.registry().register(CommandDefinition.builder("wait", "Wait").background()
-                    .handler((context, args) -> {
+                    .handler((_, _) -> {
                         started.countDown();
                         new CountDownLatch(1).await();
                         return null;
@@ -147,30 +161,32 @@ class CommandRegistryTest {
             var result = fixture.registry().execute("wait", Map.of());
             assertTrue(started.await(5, TimeUnit.SECONDS));
             assertTrue(onFx(() -> fixture.registry().cancel("wait")));
-            assertEquals(CANCELLED, await(result).code());
+            assertEquals(CANCELLED, await(result).getCode());
             onFx(() -> {
                 var queued = CompletableFuture.supplyAsync(() -> fixture.registry().execute("wait", Map.of())).get(2, TimeUnit.SECONDS);
                 fixture.registry().close();
-                assertEquals(CLOSED, queued.toCompletableFuture().getNow(null).code());
+                assertEquals(CLOSED, queued.toCompletableFuture().getNow(null).getCode());
                 assertThrows(IllegalStateException.class, () -> fixture.registry().register(
-                    CommandDefinition.builder("new", "New").handler((context, args) -> null)));
+                    CommandDefinition.builder("new", "New").handler((_, _) -> null)));
                 return null;
             });
-            assertEquals(CLOSED, await(fixture.registry().execute("wait", Map.of())).code());
+            assertEquals(CLOSED, await(fixture.registry().execute("wait", Map.of())).getCode());
         }
     }
 
     @Test void disposedWindowIsNeverPassedToAHandlerAndUnavailableToolkitFailsPromptly() throws Exception {
         try (var fixture = fixture(directory)) {
             var window = onFx(() -> {
-                fixture.registry().register(CommandDefinition.builder("window", "Window").handler((context, args) -> fail()));
+                fixture.registry().register(CommandDefinition.builder("window", "Window").handler((_, _) -> fail()));
                 var created = fixture.windows().create("main", "modal.info", 500, 400);
                 created.dispose();
                 return created;
             });
-            assertEquals(UNAVAILABLE, await(fixture.registry().execute("window", Map.of(), new CommandContext(window))).code());
+            assertEquals(UNAVAILABLE, await(fixture.registry().execute("window", Map.of(), new CommandContext(window))).getCode());
             CwaPlatform.markFxUnavailable();
-            try { assertEquals(CLOSED, await(fixture.registry().execute("window", Map.of())).code()); }
+            try {
+                assertEquals(CLOSED, await(fixture.registry().execute("window", Map.of())).getCode());
+            }
             finally { CwaPlatform.markFxAvailable(); }
         }
     }
@@ -179,7 +195,7 @@ class CommandRegistryTest {
         try (var fixture = fixture(directory)) {
             AtomicInteger backgroundCalls = new AtomicInteger();
             var window = onFx(() -> {
-                var label = new javafx.scene.control.Label("Home");
+                var label = new Label("Home");
                 fixture.app().getContext().getBean(PageRegistry.class, "PageRegistry").register("home", label, null);
                 CommandExamples.register(fixture.registry(), fixture.windows(), () -> {
                     assertFalse(Platform.isFxApplicationThread());
@@ -189,17 +205,17 @@ class CommandRegistryTest {
                 return fixture.windows().create("main", "modal.info", 500, 400);
             });
             var context = new CommandContext(window);
-            assertEquals(UNAVAILABLE, await(fixture.registry().execute("app.open-page", Map.of("page", "home"))).code());
-            assertEquals(SUCCESS, await(fixture.registry().execute("app.open-page", Map.of("page", "home"), context)).code());
+            assertEquals(UNAVAILABLE, await(fixture.registry().execute("app.open-page", Map.of("page", "home"))).getCode());
+            assertEquals(SUCCESS, await(fixture.registry().execute("app.open-page", Map.of("page", "home"), context)).getCode());
             onFx(() -> {
-                assertEquals("Home", ((javafx.scene.control.Label) window.getPane().getChildren().getFirst()).getText());
+                assertEquals("Home", ((Label) window.getPane().getChildren().getFirst()).getText());
                 window.getStage().setX(-50000);
                 return null;
             });
-            assertEquals(SUCCESS, await(fixture.registry().execute("app.reset-window", Map.of(), context)).code());
+            assertEquals(SUCCESS, await(fixture.registry().execute("app.reset-window", Map.of(), context)).getCode());
             onFx(() -> { assertNotEquals(-50000, window.getStage().getX()); return null; });
-            assertEquals(CONFIRMATION_REQUIRED, await(fixture.registry().execute("app.run-operation", Map.of())).code());
-            assertEquals("done", await(fixture.registry().execute("app.run-operation", Map.of(), context.withConfirmation())).value());
+            assertEquals(CONFIRMATION_REQUIRED, await(fixture.registry().execute("app.run-operation", Map.of())).getCode());
+            assertEquals("done", await(fixture.registry().execute("app.run-operation", Map.of(), context.withConfirmation())).getValue());
             assertEquals(1, backgroundCalls.get());
         }
     }

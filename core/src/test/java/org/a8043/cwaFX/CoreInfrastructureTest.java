@@ -3,13 +3,14 @@ package org.a8043.cwaFX;
 import org.a8043.cwaFX.annotations.bean.Autowired;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
-import org.a8043.cwaFX.events.NewBeanEvent;
 import org.a8043.cwaFX.events.InitEvent;
+import org.a8043.cwaFX.events.NewBeanEvent;
 import org.a8043.cwaFX.userEvent.Event;
 import org.a8043.cwaFX.userEvent.EventPublisher;
 import org.a8043.cwaFX.userEvent.UserEventWrapper;
 import org.junit.jupiter.api.Test;
 
+import java.io.Serializable;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -73,7 +74,7 @@ class CoreInfrastructureTest {
     void resolvesPrimitiveConstructorParametersAndPreservesConstructorCause() {
         AppContext context = new CwaFX(CoreInfrastructureTest.class, new String[0]).getContext();
 
-        PrimitiveBean primitive = context.getBean(PrimitiveBean.class, "", Integer.valueOf(42));
+        PrimitiveBean primitive = context.getBean(PrimitiveBean.class, "", 42);
         assertEquals(42, primitive.value);
         IllegalStateException failure = assertThrows(IllegalStateException.class,
             () -> context.getBean(ThrowingBean.class, ""));
@@ -85,7 +86,7 @@ class CoreInfrastructureTest {
         AppContext context = new CwaFX(CoreInfrastructureTest.class, new String[0]).getContext();
 
         assertThrows(IllegalStateException.class,
-            () -> context.getBean(AmbiguousBean.class, "", Integer.valueOf(1)));
+            () -> context.getBean(AmbiguousBean.class, "", 1));
         assertNull(context.getBean(NullableBean.class, "", (Object) null).value);
     }
 
@@ -116,7 +117,7 @@ class CoreInfrastructureTest {
     }
 
     @Test
-    void fieldAccessorCannotModifyStaticFinalFieldsOrRecordComponents() throws Exception {
+    void fieldAccessorCannotModifyStaticFinalFieldsOrRecordComponents() {
         assertThrows(IllegalAccessException.class, () ->
             new FieldAccessor(InjectionFields.class.getDeclaredField("CONSTANT"), new InjectionFields()).set(new Object()));
         assertThrows(IllegalAccessException.class, () ->
@@ -178,7 +179,9 @@ class CoreInfrastructureTest {
 
     public static class AmbiguousBean {
         public AmbiguousBean(Number number) { }
-        public AmbiguousBean(java.io.Serializable serializable) { }
+
+        public AmbiguousBean(Serializable serializable) {
+        }
     }
 
     public static class NullableBean {

@@ -13,7 +13,7 @@ final class CheckedObjectProperty<T> extends SimpleObjectProperty<T> {
     private final Consumer<T> check;
     private ObservableValue<? extends T> source;
     private boolean updating;
-    private final ChangeListener<T> sourceListener = (observable, oldValue, value) -> {
+    private final ChangeListener<T> sourceListener = (_, _, value) -> {
         try {
             update(value);
         } catch (RuntimeException failure) {

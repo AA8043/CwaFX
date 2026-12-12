@@ -68,8 +68,8 @@ public class MaterialTextField extends Region {
         floatingLabel.setText(labelText);
         floatingLabel.setMouseTransparent(true);
         floatingLabel.getTransforms().add(labelScale);
-        floatingLabel.boundsInParentProperty().addListener((o, oldBounds, newBounds) -> updateOutlineClips());
-        floatProgress.addListener((o, oldValue, newValue) -> updateLabelPosition());
+        floatingLabel.boundsInParentProperty().addListener((_, _, _) -> updateOutlineClips());
+        floatProgress.addListener((_, _, _) -> updateLabelPosition());
 
         outline.setMouseTransparent(true);
         focusOutline.setMouseTransparent(true);
@@ -78,11 +78,11 @@ public class MaterialTextField extends Region {
         replaceTextField(new TextField());
         getChildren().addAll(outline, focusOutline, textField, floatingLabel, helperLabel);
 
-        text.addListener((o, ol, ne) -> refreshFilled());
-        type.addListener((o, oldType, newType) -> replaceTextField(createTextField(newType)));
-        error.addListener((o, ol, ne) -> pseudoClassStateChanged(PSEUDO_ERROR, ne));
+        text.addListener((_, _, _) -> refreshFilled());
+        type.addListener((_, _, newType) -> replaceTextField(createTextField(newType)));
+        error.addListener((_, _, ne) -> pseudoClassStateChanged(PSEUDO_ERROR, ne));
 
-        setOnMousePressed(e -> textField.requestFocus());
+        setOnMousePressed(_ -> textField.requestFocus());
 
         refreshFilled();
     }
@@ -104,7 +104,7 @@ public class MaterialTextField extends Region {
 
         newTextField.getStyleClass().add("mtf-input");
         newTextField.textProperty().bindBidirectional(text);
-        newTextField.focusedProperty().addListener((o, was, focused) -> onFocusChanged(focused));
+        newTextField.focusedProperty().addListener((_, _, focused) -> onFocusChanged(focused));
         textField = newTextField;
 
         if (getChildren().size() >= 2) {
