@@ -36,12 +36,13 @@ final class CaptionPane extends Region {
         requestLayout();
     }
 
-    /**
-     * Choose native glyph contrast against the frame under the system buttons, after CSS.
-     */
-    TitleBarAppearance.Theme buttonTheme() {
+    Color buttonBackground() {
         Color background = backgroundAt(this);
-        if (background == null || background.getOpacity() < 1) return TitleBarAppearance.Theme.SYSTEM;
+        return background != null && background.isOpaque() ? background : null;
+    }
+
+    static TitleBarAppearance.Theme buttonTheme(Color background) {
+        if (background == null) return TitleBarAppearance.Theme.SYSTEM;
         double luminance = 0.2126 * linear(background.getRed())
                            + 0.7152 * linear(background.getGreen()) + 0.0722 * linear(background.getBlue());
         // At this crossover black and white have equal WCAG contrast.

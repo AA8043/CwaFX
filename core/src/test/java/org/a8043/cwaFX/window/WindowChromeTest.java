@@ -248,6 +248,28 @@ class WindowChromeTest {
     }
 
     @Test
+    void customCaptionReappliesAppearanceAfterPeerBecomesVisible() throws Exception {
+        Fixture fixture = onFx(() -> {
+            Fixture value = fixture(WindowOptions.customTitleBar());
+            value.chrome.show();
+            return value;
+        });
+        try {
+            onFx(() -> {
+                assertEquals(1, fixture.backend.sessions.size());
+                assertEquals(1, fixture.backend.sessions.getFirst().applies,
+                    "The visible peer must receive the effective appearance after showing");
+                return null;
+            });
+        } finally {
+            onFx(() -> {
+                fixture.close();
+                return null;
+            });
+        }
+    }
+
+    @Test
     void nativeButtonContrastUsesFrameBackgroundAndCompositesTransparentColors() throws Exception {
         onFx(() -> {
             Fixture fixture = fixture(WindowOptions.customTitleBar());
@@ -257,16 +279,17 @@ class WindowChromeTest {
                 fixture.chrome.content().setStyle("-fx-background-color: black;");
                 caption.setStyle("-fx-background-color: white;");
                 fixture.chrome.show();
-                assertEquals(TitleBarAppearance.Theme.LIGHT, caption.buttonTheme(), "Buttons sit over the frame, not the content");
+                assertEquals(TitleBarAppearance.Theme.LIGHT, CaptionPane.buttonTheme(caption.buttonBackground()),
+                    "Buttons use the frame background");
                 caption.setStyle("-fx-background-color: rgba(0, 0, 0, 0.9);");
                 fixture.stage.getScene().getRoot().applyCss();
-                assertEquals(TitleBarAppearance.Theme.DARK, caption.buttonTheme());
+                assertEquals(TitleBarAppearance.Theme.DARK, CaptionPane.buttonTheme(caption.buttonBackground()));
                 caption.setStyle("-fx-background-color: transparent;");
                 fixture.stage.getScene().getRoot().applyCss();
-                assertEquals(TitleBarAppearance.Theme.LIGHT, caption.buttonTheme());
+                assertEquals(TitleBarAppearance.Theme.LIGHT, CaptionPane.buttonTheme(caption.buttonBackground()));
                 caption.setStyle("-fx-background-color: linear-gradient(to right, white, black);");
                 fixture.stage.getScene().getRoot().applyCss();
-                assertEquals(TitleBarAppearance.Theme.SYSTEM, caption.buttonTheme(), "Do not guess gradient contrast");
+                assertNull(caption.buttonBackground(), "Unresolved gradient background");
             } finally {
                 fixture.close();
             }
@@ -512,10 +535,10 @@ class WindowChromeTest {
             return new TitleBarCapabilities(EnumSet.allOf(TitleBarMode.class), EnumSet.allOf(TitleBarCapabilities.Feature.class));
         }
 
-        public Session install(long handle, TitleBarMode mode, TitleBarAppearance appearance) {
+        public Session install(long handle, TitleBarMode mode, FrameAppearance appearance) {
             assertNotEquals(0, handle);
             if (failInstall) throw new IllegalStateException("install failed");
-            FakeSession session = new FakeSession(appearance);
+            FakeSession session = new FakeSession(appearance.preferences());
             sessions.add(session);
             return session;
         }
@@ -526,15 +549,17 @@ class WindowChromeTest {
         TitleBarGeometry geometry;
         TitleBarMetrics metrics = TitleBarMetrics.EMPTY;
         int closes;
+        int applies;
         boolean failApply;
 
         FakeSession(TitleBarAppearance appearance) {
             this.appearance = appearance;
         }
 
-        public void apply(TitleBarAppearance value) {
+        public void apply(TitleBarBackend.FrameAppearance value) {
             if (failApply) throw new IllegalStateException("apply failed");
-            appearance = value;
+            applies++;
+            appearance = value.preferences();
         }
 
         public void update(TitleBarGeometry value) {

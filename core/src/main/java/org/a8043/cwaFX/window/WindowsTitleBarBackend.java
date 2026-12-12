@@ -29,6 +29,17 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
     private static final int WM_GETMINMAXINFO = 0x24;
     private static final int WM_SETTINGCHANGE = 0x1a, WM_THEMECHANGED = 0x31a;
     private static final int WM_DWMCOMPOSITIONCHANGED = 0x31e;
+    private static final int DWMWA_NCRENDERING_POLICY = 2;
+    private static final int DWMNCRP_USEWINDOWSTYLE = 0;
+    private static final int DWMNCRP_ENABLED = 2;
+    private static final int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private static final int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private static final int DWMWA_BORDER_COLOR = 34;
+    private static final int DWMWA_CAPTION_COLOR = 35;
+    private static final int DWMWA_TEXT_COLOR = 36;
+    private static final int RDW_INVALIDATE = 0x0001;
+    private static final int RDW_UPDATENOW = 0x0100;
+    private static final int RDW_FRAME = 0x0400;
     private final U32 user = Native.load("user32", U32.class, W32APIOptions.DEFAULT_OPTIONS);
     private final Dwm dwm;
     private final TitleBarCapabilities capabilities;
@@ -60,8 +71,8 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
     }
 
     @Override
-    public Session install(long handle, TitleBarMode mode, TitleBarAppearance appearance) {
-        capabilities.validate(mode, appearance);
+    public Session install(long handle, TitleBarMode mode, FrameAppearance appearance) {
+        capabilities.validate(mode, appearance.preferences());
         Binding binding = new Binding(new HWND(new Pointer(handle)), mode);
         if (LIVE.putIfAbsent(handle, binding) != null)
             throw new IllegalStateException("Window already has a native title bar.");
@@ -88,7 +99,7 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
         private volatile boolean closed;
         private boolean installed;
         private volatile TitleBarGeometry geometry = TitleBarGeometry.EMPTY;
-        private volatile TitleBarAppearance appearance = TitleBarAppearance.DEFAULT;
+        private volatile FrameAppearance appearance = new FrameAppearance(TitleBarAppearance.DEFAULT, null);
         private int extendedTop = -1;
         private volatile RuntimeException nativeFailure;
 
@@ -104,7 +115,7 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
             setProc(callbackPointer);
             installed = true;
             if (mode == TitleBarMode.CUSTOM) {
-                attribute(2, 2); // DWMNCRP_ENABLED: retain system caption rendering in the extended frame.
+                attribute(DWMWA_NCRENDERING_POLICY, DWMNCRP_ENABLED);
                 extendFrame(metric(4) + frameY());
                 frameChanged();
             }
@@ -129,10 +140,10 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
         }
 
         @Override
-        public void apply(TitleBarAppearance next) {
+        public void apply(FrameAppearance next) {
             checkActive();
-            capabilities.validate(mode, next);
-            TitleBarAppearance old = appearance;
+            capabilities.validate(mode, next.preferences());
+            FrameAppearance old = appearance;
             try {
                 applyAttributes(next);
                 appearance = next;
@@ -146,29 +157,36 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
             }
         }
 
-        private void applyAttributes(TitleBarAppearance value) {
+        private void applyAttributes(FrameAppearance frame) {
+            TitleBarAppearance value = frame.preferences();
+            if (mode == TitleBarMode.CUSTOM) {
+                // JavaFX may recreate the frame while showing or changing window state.
+                // Keep DWM's non-client renderer enabled so its caption buttons remain painted.
+                attribute(DWMWA_NCRENDERING_POLICY, DWMNCRP_ENABLED);
+            }
             if (capabilities.supports(TitleBarCapabilities.Feature.THEME)) {
                 int dark = switch (value.getTheme()) {
                     case LIGHT -> 0;
                     case DARK -> 1;
                     case SYSTEM -> systemDark() ? 1 : 0;
                 };
-                attribute(20, dark);
+                attribute(DWMWA_USE_IMMERSIVE_DARK_MODE, dark);
                 if (mode == TitleBarMode.NATIVE) {
-                    attribute(35, colorRef(value.getCaptionColor()));
-                    attribute(36, colorRef(value.getTextColor()));
+                    attribute(DWMWA_CAPTION_COLOR, colorRef(value.getCaptionColor()));
+                    attribute(DWMWA_TEXT_COLOR, colorRef(value.getTextColor()));
                 } else if (mode == TitleBarMode.CUSTOM) {
-                    // The CSS background is unknown to DWM. Theme alone can leave the extended
-                    // frame's caption glyphs pale, so also give DWM an explicit contrast pair.
-                    // These are frame-wide hints, not owner-drawn or individually colored buttons.
-                    attribute(35, dark == 1 ? 0x000000 : 0xffffff);
-                    attribute(36, dark == 1 ? 0xffffff : 0x000000);
+                    // DWM supplies the background under the exposed button cluster.
+                    Color background = frame.buttonBackground();
+                    if (CaptionPane.buttonTheme(background) != (dark == 1 ? TitleBarAppearance.Theme.DARK : TitleBarAppearance.Theme.LIGHT))
+                        background = dark == 1 ? Color.BLACK : Color.WHITE;
+                    attribute(DWMWA_CAPTION_COLOR, colorRef(background));
+                    attribute(DWMWA_TEXT_COLOR, dark == 1 ? 0xffffff : 0x000000);
                 }
-                attribute(34, colorRef(value.getBorderColor()));
-                attribute(33, value.getCorners().ordinal());
+                attribute(DWMWA_BORDER_COLOR, colorRef(value.getBorderColor()));
+                attribute(DWMWA_WINDOW_CORNER_PREFERENCE, value.getCorners().ordinal());
                 if (mode == TitleBarMode.CUSTOM) {
-                    // Ask Windows to repaint cached non-client visuals after changing contrast.
-                    if (!user.RedrawWindow(hwnd, null, null, 0x401)) { // RDW_INVALIDATE | RDW_FRAME
+                    // Ask Windows to repaint cached non-client visuals immediately after changing contrast.
+                    if (!user.RedrawWindow(hwnd, null, null, RDW_INVALIDATE | RDW_UPDATENOW | RDW_FRAME)) {
                         throw new IllegalStateException("Refreshing caption contrast failed: " + Native.getLastError());
                     }
                 }
@@ -275,12 +293,17 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
                 }
                 if (closed) return forward(message, wParam, lParam);
                 if ((message == WM_SETTINGCHANGE || message == WM_THEMECHANGED)
-                    && appearance.getTheme() == TitleBarAppearance.Theme.SYSTEM) applyAttributes(appearance);
-                if (mode != TitleBarMode.CUSTOM || geometry.isFullScreen()) return forward(message, wParam, lParam);
+                    && appearance.preferences().getTheme() == TitleBarAppearance.Theme.SYSTEM)
+                    applyAttributes(appearance);
+                if (mode != TitleBarMode.CUSTOM) return forward(message, wParam, lParam);
                 if (message == WM_DWMCOMPOSITIONCHANGED) {
+                    LRESULT result = forward(message, wParam, lParam);
+                    // Glass extends UNIFIED windows on its own, so restore our margins afterward.
                     extendedTop = -1;
-                    extendFrame(metric(4) + frameY());
+                    extendFrame(geometry.isFullScreen() ? 0 : metric(4) + frameY());
+                    return result;
                 }
+                if (geometry.isFullScreen()) return forward(message, wParam, lParam);
                 // DWM must see non-client input, especially button hover/leave and Snap flyouts.
                 // NCCALCSIZE remains ours so JavaFX can occupy the former system caption.
                 if (message != WM_NCCALCSIZE) {
@@ -418,12 +441,12 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
                 } finally {
                     try {
                         if (capabilities.supports(TitleBarCapabilities.Feature.CAPTION_COLOR)) {
-                            attribute(35, -1);
-                            attribute(36, -1);
+                            attribute(DWMWA_CAPTION_COLOR, -1);
+                            attribute(DWMWA_TEXT_COLOR, -1);
                         }
                     } finally {
-                        attribute(2, 0);
-                    } // Restore DWMNCRP_USEWINDOWSTYLE.
+                        attribute(DWMWA_NCRENDERING_POLICY, DWMNCRP_USEWINDOWSTYLE);
+                    }
                 }
             }
         }

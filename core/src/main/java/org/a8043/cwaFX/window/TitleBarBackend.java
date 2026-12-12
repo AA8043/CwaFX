@@ -1,15 +1,20 @@
 package org.a8043.cwaFX.window;
 
+import javafx.scene.paint.Color;
+
 /**
  * Platform boundary: no native handle types or scene graph access in a session.
  */
 interface TitleBarBackend {
     TitleBarCapabilities capabilities();
 
-    Session install(long handle, TitleBarMode mode, TitleBarAppearance appearance);
+    Session install(long handle, TitleBarMode mode, FrameAppearance appearance);
+
+    record FrameAppearance(TitleBarAppearance preferences, Color buttonBackground) {
+    }
 
     interface Session extends AutoCloseable {
-        void apply(TitleBarAppearance appearance);
+        void apply(FrameAppearance appearance);
 
         void update(TitleBarGeometry geometry);
 
@@ -33,7 +38,7 @@ interface TitleBarBackend {
                 return capabilities;
             }
 
-            public Session install(long handle, TitleBarMode mode, TitleBarAppearance appearance) {
+            public Session install(long handle, TitleBarMode mode, FrameAppearance appearance) {
                 throw new UnsupportedOperationException("Native title bars are currently supported on Windows 10/11 only.");
             }
         };

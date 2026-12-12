@@ -6,8 +6,13 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Rectangle;
+import javafx.scene.shape.Shape;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import javafx.stage.WindowEvent;
+import org.a8043.cwaFX.window.TitleBarBackend.FrameAppearance;
 
 import java.util.Objects;
 
@@ -21,6 +26,7 @@ final class WindowChrome implements AutoCloseable {
     private final TitleBarBackend backend;
     private final BorderPane root;
     private final CaptionPane caption;
+    private final boolean nativeCaptionPixels;
     private final EventHandler<WindowEvent> hidden = event -> detach();
     private final AnimationTimer pulse = new AnimationTimer() {
         // An active timer requests layout pulses even when only hit-test role metadata changed.
@@ -30,7 +36,8 @@ final class WindowChrome implements AutoCloseable {
     };
     private final Runnable afterLayout = this::afterLayout;
     private TitleBarAppearance appearance;
-    private TitleBarAppearance appliedAppearance;
+    private FrameAppearance appliedAppearance;
+    private CaptionClip appliedClip;
     private JavaFxWindowPeer peer;
     private TitleBarBackend.Session session;
     private Node titleBar;
@@ -48,6 +55,7 @@ final class WindowChrome implements AutoCloseable {
         this.mode = options.getTitleBarMode();
         this.appearance = options.getAppearance();
         this.backend = backend;
+        nativeCaptionPixels = mode == TitleBarMode.CUSTOM && com.sun.jna.Platform.isWindows();
         if (options.getTitleBarContent() != null
             && (options.getTitleBarContent().getParent() != null || options.getTitleBarContent().getScene() != null)) {
             throw new IllegalArgumentException("Title bar content must not already belong to a parent or scene.");
@@ -64,6 +72,11 @@ final class WindowChrome implements AutoCloseable {
         scene.setRoot(root);
         caption = mode == TitleBarMode.CUSTOM ? new CaptionPane() : null;
         if (caption != null) {
+            if (nativeCaptionPixels) {
+                // Glass permits zero-alpha scene pixels on decorated UNIFIED windows.
+                stage.initStyle(StageStyle.UNIFIED);
+                scene.setFill(Color.TRANSPARENT);
+            }
             root.setTop(caption);
             setContent(options.getTitleBarContent());
         }
@@ -98,7 +111,7 @@ final class WindowChrome implements AutoCloseable {
         try {
             root.applyCss();
             long handle = peer.prepare(stage);
-            TitleBarAppearance effective = effectiveAppearance(appearance);
+            FrameAppearance effective = effectiveAppearance(appearance);
             session = backend.install(handle, mode, effective);
             appliedAppearance = effective;
             updateGeometry();
@@ -108,6 +121,8 @@ final class WindowChrome implements AutoCloseable {
             // Stage.show applies its final maximized/resizable state after WINDOW_SHOWN.
             root.applyCss();
             root.layout();
+            // Refresh the native appearance after Glass has shown and sized the frame.
+            if (caption != null) appliedAppearance = null;
             updateGeometry();
             scene.addPostLayoutPulseListener(afterLayout);
             pulse.start();
@@ -133,7 +148,7 @@ final class WindowChrome implements AutoCloseable {
         if (mode == TitleBarMode.SYSTEM) throw new IllegalStateException("SYSTEM mode has no custom appearance.");
         backend.capabilities().validate(mode, value);
         if (session != null) {
-            TitleBarAppearance effective = effectiveAppearance(value);
+            FrameAppearance effective = effectiveAppearance(value);
             try {
                 session.apply(effective);
                 appliedAppearance = effective;
@@ -146,13 +161,17 @@ final class WindowChrome implements AutoCloseable {
         appearance = value;
     }
 
-    private TitleBarAppearance effectiveAppearance(TitleBarAppearance requested) {
-        if (caption == null || requested.getTheme() != TitleBarAppearance.Theme.SYSTEM
-            || !backend.capabilities().supports(TitleBarCapabilities.Feature.THEME)) return requested;
-        TitleBarAppearance.Theme theme = caption.buttonTheme();
-        if (theme == TitleBarAppearance.Theme.SYSTEM) return requested;
-        return new TitleBarAppearance(theme, requested.getCaptionColor(), requested.getTextColor(),
-            requested.getBorderColor(), requested.getCorners());
+    private FrameAppearance effectiveAppearance(TitleBarAppearance requested) {
+        if (caption == null || !backend.capabilities().supports(TitleBarCapabilities.Feature.THEME))
+            return new FrameAppearance(requested, null);
+        Color background = caption.buttonBackground();
+        if (requested.getTheme() == TitleBarAppearance.Theme.SYSTEM) {
+            var theme = CaptionPane.buttonTheme(background);
+            if (theme != TitleBarAppearance.Theme.SYSTEM) {
+                requested = new TitleBarAppearance(theme, null, null, requested.getBorderColor(), requested.getCorners());
+            }
+        }
+        return new FrameAppearance(requested, background);
     }
 
     void setContent(Node value) {
@@ -205,7 +224,7 @@ final class WindowChrome implements AutoCloseable {
     }
 
     private void updateGeometry() {
-        TitleBarAppearance effective = effectiveAppearance(appearance);
+        FrameAppearance effective = effectiveAppearance(appearance);
         if (!effective.equals(appliedAppearance)) {
             session.apply(effective);
             appliedAppearance = effective;
@@ -218,11 +237,36 @@ final class WindowChrome implements AutoCloseable {
         if (caption != null) {
             caption.setVisible(!stage.isFullScreen());
             caption.setManaged(!stage.isFullScreen());
-            caption.setMetrics(session.metrics(), scene.getWidth(), scene.getHeight());
+            TitleBarMetrics metrics = session.metrics();
+            caption.setMetrics(metrics, scene.getWidth(), scene.getHeight());
+            if (nativeCaptionPixels) updateCaptionClip(metrics);
             if (root.isNeedsLayout()) {
                 root.layout();
                 session.update(TitleBarGeometry.capture(caption, scene, stage.isResizable(), stage.isFullScreen()));
             }
+        }
+    }
+
+    private void updateCaptionClip(TitleBarMetrics metrics) {
+        var clip = CaptionClip.of(metrics, scene.getWidth(), scene.getHeight());
+        if (Objects.equals(clip, appliedClip)) return;
+        // Any opaque JavaFX pixels here hide the extended DWM frame, including glyphs.
+        root.setClip(clip == null ? null : clip.shape());
+        appliedClip = clip;
+    }
+
+    private record CaptionClip(double width, double height, double x, double y, double buttonWidth,
+                               double buttonHeight) {
+        static CaptionClip of(TitleBarMetrics metrics, double width, double height) {
+            if (metrics.clientWidth() <= 0 || metrics.clientHeight() <= 0 || width <= 0 || height <= 0
+                || metrics.right() <= metrics.left() || metrics.bottom() <= metrics.top()) return null;
+            double scaleX = width / metrics.clientWidth(), scaleY = height / metrics.clientHeight();
+            return new CaptionClip(width, height, metrics.left() * scaleX, metrics.top() * scaleY,
+                (metrics.right() - metrics.left()) * scaleX, (metrics.bottom() - metrics.top()) * scaleY);
+        }
+
+        Shape shape() {
+            return Shape.subtract(new Rectangle(0, 0, width, height), new Rectangle(x, y, buttonWidth, buttonHeight));
         }
     }
 
@@ -233,6 +277,10 @@ final class WindowChrome implements AutoCloseable {
             TitleBarBackend.Session old = session;
             session = null;
             appliedAppearance = null;
+            if (appliedClip != null) {
+                root.setClip(null);
+                appliedClip = null;
+            }
             old.close();
         }
     }

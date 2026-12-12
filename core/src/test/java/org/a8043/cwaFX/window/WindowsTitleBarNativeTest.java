@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.*;
@@ -373,40 +374,52 @@ class WindowsTitleBarNativeTest {
         assumeTrue(TitleBarBackend.current().capabilities().supports(TitleBarCapabilities.Feature.THEME));
         RecordingDwm dwm = new RecordingDwm();
         Fixture fixture = onFx(() -> {
-            Fixture value = fixture(WindowOptions.customTitleBar(), new WindowsTitleBarBackend(dwm));
-            value.stage.getScene().getStylesheets().setAll(WindowCreator.LIGHT_STYLE);
+            Fixture value = fixture(WindowOptions.customTitleBar(), new WindowsTitleBarBackend(dwm), WindowCreator.LIGHT_STYLE);
+            value.stage.setAlwaysOnTop(true);
+            value.stage.toFront();
+            value.stage.requestFocus();
+            new Robot().mouseMove(value.stage.getX() + 100, value.stage.getY() + 100);
             return value;
         });
         try {
             settle();
             onFx(() -> {
                 assertEquals(0, attribute(fixture.hwnd, 20), "Light background requires dark native glyphs");
-                assertEquals(0xffffff, dwm.attribute(fixture.hwnd, 35), "DWM must know that the button background is light");
+                assertEquals(0xfaf7f5, dwm.attribute(fixture.hwnd, 35));
                 assertEquals(0x000000, dwm.attribute(fixture.hwnd, 36));
+                assertButtonContrast(fixture, false);
                 fixture.stage.getScene().getStylesheets().setAll(WindowCreator.DARK_STYLE);
                 return null;
             });
             settle();
             onFx(() -> {
                 assertEquals(1, attribute(fixture.hwnd, 20), "Dark background requires light native glyphs");
-                assertEquals(0x000000, dwm.attribute(fixture.hwnd, 35));
+                assertEquals(0x2b2420, dwm.attribute(fixture.hwnd, 35));
                 assertEquals(0xffffff, dwm.attribute(fixture.hwnd, 36));
+                assertButtonContrast(fixture, true);
                 fixture.stage.getScene().getStylesheets().setAll(WindowCreator.LIGHT_STYLE);
+                fixture.stage.setMaximized(true);
                 return null;
             });
             settle();
-            onFx(() -> {
+            Fixture reopened = onFx(() -> {
+                assertButtonContrast(fixture, false);
                 assertEquals(0, attribute(fixture.hwnd, 20));
-                assertEquals(0xffffff, dwm.attribute(fixture.hwnd, 35));
+                assertEquals(0xfaf7f5, dwm.attribute(fixture.hwnd, 35));
                 assertEquals(0x000000, dwm.attribute(fixture.hwnd, 36));
                 assertEquals(TitleBarAppearance.DEFAULT, fixture.chrome.appearance());
                 fixture.stage.hide();
                 assertEquals(-1, dwm.attribute(fixture.hwnd, 35), "Detach must restore native caption defaults");
                 assertEquals(-1, dwm.attribute(fixture.hwnd, 36));
                 fixture.chrome.show();
-                HWND reopened = new HWND(new Pointer(new JavaFxWindowPeer().prepare(fixture.stage)));
-                assertEquals(0xffffff, dwm.attribute(reopened, 35));
-                assertEquals(0x000000, dwm.attribute(reopened, 36));
+                HWND handle = new HWND(new Pointer(new JavaFxWindowPeer().prepare(fixture.stage)));
+                assertEquals(0xfaf7f5, dwm.attribute(handle, 35));
+                assertEquals(0x000000, dwm.attribute(handle, 36));
+                return new Fixture(fixture.stage, fixture.chrome, handle);
+            });
+            settle();
+            onFx(() -> {
+                assertButtonContrast(reopened, false);
                 return null;
             });
         } finally {
@@ -415,6 +428,51 @@ class WindowsTitleBarNativeTest {
                 return null;
             });
         }
+    }
+
+    private static void assertButtonContrast(Fixture fixture, boolean lightGlyphs) {
+        RECT buttons = captionButtons(fixture);
+        RECT window = new RECT(), client = new RECT();
+        assertTrue(User32.INSTANCE.GetWindowRect(fixture.hwnd, window));
+        assertTrue(User32.INSTANCE.GetClientRect(fixture.hwnd, client));
+        POINT origin = new POINT(0, 0);
+        U32 user = Native.load("user32", U32.class, W32APIOptions.DEFAULT_OPTIONS);
+        assertTrue(user.ClientToScreen(fixture.hwnd, origin));
+        Scene scene = fixture.stage.getScene();
+        var screen = scene.getRoot().localToScreen(0, 0);
+        double scaleX = scene.getWidth() / client.right;
+        double scaleY = scene.getHeight() / client.bottom;
+        double x = screen.getX() + (window.left + buttons.left - origin.x) * scaleX;
+        double y = screen.getY() + (window.top + buttons.top - origin.y) * scaleY;
+        double width = (buttons.right - buttons.left) * scaleX / 3;
+        double height = (buttons.bottom - buttons.top) * scaleY;
+        Robot robot = new Robot();
+        for (int button = 0; button < 3; button++) {
+            // Scan around the center to include thin and antialiased glyph strokes.
+            var image = robot.getScreenCapture(null, x + (button + 0.2) * width, y + height * 0.2,
+                width * 0.6, height * 0.6, false);
+            var pixels = image.getPixelReader();
+            double[] luminances = new double[(int) image.getWidth() * (int) image.getHeight()];
+            int index = 0;
+            for (int row = 0; row < image.getHeight(); row++) {
+                for (int col = 0; col < image.getWidth(); col++) {
+                    Color color = pixels.getColor(col, row);
+                    luminances[index++] = 0.2126 * linear(color.getRed()) + 0.7152 * linear(color.getGreen())
+                                          + 0.0722 * linear(color.getBlue());
+                }
+            }
+            Arrays.sort(luminances);
+            double background = luminances[luminances.length / 2];
+            double contrast = lightGlyphs
+                ? (luminances[luminances.length - 4] + 0.05) / (background + 0.05)
+                : (background + 0.05) / (luminances[3] + 0.05);
+            // Allow the native inactive color and antialiasing used at fractional DPI scales.
+            assertTrue(contrast >= 2.5, "Caption button " + (button + 1) + " has contrast ratio " + contrast);
+        }
+    }
+
+    private static double linear(double value) {
+        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
     }
 
     @Test
@@ -500,10 +558,11 @@ class WindowsTitleBarNativeTest {
         return fixture(options, TitleBarBackend.current());
     }
 
-    private static Fixture fixture(WindowOptions options, TitleBarBackend backend) {
+    private static Fixture fixture(WindowOptions options, TitleBarBackend backend, String... stylesheets) {
         Stage stage = new Stage();
         StackPane content = new StackPane();
         stage.setScene(new Scene(content, 640, 480));
+        stage.getScene().getStylesheets().setAll(stylesheets);
         WindowChrome chrome = new WindowChrome(stage, content, options, backend);
         chrome.show();
         HWND hwnd = new HWND(new Pointer(new JavaFxWindowPeer().prepare(stage)));
@@ -525,6 +584,7 @@ class WindowsTitleBarNativeTest {
     public interface U32 extends StdCallLibrary {
         boolean ClientToScreen(HWND window, POINT point);
     }
+
 
     public interface Dwm extends StdCallLibrary {
         int DwmGetWindowAttribute(HWND window, int id, Pointer value, int size);
