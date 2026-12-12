@@ -5,16 +5,12 @@ import cn.hutool.json.JSONObject;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.scene.Scene;
-import javafx.stage.Stage;
 import javafx.stage.Screen;
+import javafx.stage.Stage;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
-import org.a8043.cwaFX.AppContext;
-import org.a8043.cwaFX.BeanKey;
-import org.a8043.cwaFX.CwaFX;
-import org.a8043.cwaFX.I18n;
-import org.a8043.cwaFX.JsonFileStore;
+import org.a8043.cwaFX.*;
 import org.a8043.cwaFX.events.DestroyEvent;
 
 import java.io.File;
@@ -85,8 +81,64 @@ public class WindowCreator {
         statusJson.set(window.getName(), window.getStatus());
     }
 
+    /**
+     * Creates an initially hidden window with the platform-default title bar on the FX thread.
+     * Equivalent to the options overload with {@link WindowOptions#system()}.
+     *
+     * @param name          the window's bean name and saved-placement key
+     * @param titleKey      the localization key for the initial Stage title
+     * @param defaultWidth  default outer width when no usable saved placement exists
+     * @param defaultHeight default outer height when no usable saved placement exists
+     * @return the newly created, registered window
+     * @throws IllegalStateException if called outside the FX thread or this creator is disposed
+     * @see #create(String, String, int, int, WindowOptions)
+     */
     public Window create(String name, String titleKey, int defaultWidth, int defaultHeight) {
+        return create(name, titleKey, defaultWidth, defaultHeight, WindowOptions.system());
+    }
+
+    /**
+     * Creates an initially hidden window with a fixed title bar mode on the FX thread.
+     * Saved placement for {@code name} is restored when usable, with off-screen geometry corrected
+     * for the current displays. The result is retained by this creator and registered in the context.
+     *
+     * <p>NATIVE/CUSTOM require Windows 10/11 and JavaFX 21 internal access. When JavaFX is on
+     * the module path and CwaFX on the classpath, export
+     * {@code javafx.graphics/com.sun.javafx.stage} and {@code javafx.graphics/com.sun.javafx.tk}
+     * to {@code ALL-UNNAMED}; CUSTOM also requires opening
+     * {@code javafx.graphics/com.sun.javafx.tk.quantum}. For a named CwaFX module, target its
+     * actual module name instead. Failures report the required JVM arguments; unsupported
+     * modes or explicit appearance features never silently fall back.
+     *
+     * <p>Use {@link Window#show()} to display the result and initialize native bindings.
+     * A supplied title bar node must not belong to any parent or Scene, and cannot be shared
+     * between windows. Do not replace an enhanced window's Scene/root, change its StageStyle
+     * or replace its native window procedure.
+     *
+     * @param name          the window's bean name and saved-placement key
+     * @param titleKey      the localization key for the initial Stage title
+     * @param defaultWidth  default outer width when no usable saved placement exists
+     * @param defaultHeight default outer height when no usable saved placement exists
+     * @param options       the non-null title bar configuration
+     * @return the newly created, registered window; it is not yet shown
+     * @throws NullPointerException          if {@code options} is {@code null}
+     * @throws IllegalArgumentException      if custom content is already attached, or CUSTOM mode
+     *                                       requests native caption or text colors
+     * @throws UnsupportedOperationException if the mode or an explicit appearance feature is unsupported
+     * @throws IllegalStateException         if called outside the FX thread, this creator is disposed,
+     *                                       or required JavaFX internal access or native capability detection fails
+     */
+    public Window create(String name, String titleKey, int defaultWidth, int defaultHeight, WindowOptions options) {
         Window.requireFxThread();
+        java.util.Objects.requireNonNull(options, "options");
+        if (options.getTitleBarMode() != TitleBarMode.SYSTEM) {
+            getTitleBarCapabilities().validate(options.getTitleBarMode(), options.getAppearance());
+            new JavaFxWindowPeer(options.getTitleBarMode() == TitleBarMode.CUSTOM);
+        }
+        if (options.getTitleBarContent() != null
+            && (options.getTitleBarContent().getParent() != null || options.getTitleBarContent().getScene() != null)) {
+            throw new IllegalArgumentException("Title bar content must not already belong to a parent or scene.");
+        }
         if (disposed) throw new IllegalStateException("Window creator has been disposed.");
         WindowStatus saved = statusJson.containsKey(name)
             ? statusJson.getJSONObject(name).toBean(WindowStatus.class) : null;
@@ -99,7 +151,7 @@ public class WindowCreator {
         stage.setHeight(placement.getHeight());
         stage.setMaximized(placement.isMaximized());
 
-        Window window = new Window(this, name, stage, defaultWidth, defaultHeight);
+        Window window = new Window(this, name, stage, defaultWidth, defaultHeight, options);
         windows.add(window);
         try {
             context.addBean(new BeanKey(Window.class, name), window);
@@ -112,6 +164,18 @@ public class WindowCreator {
         }
         updateStatusJson(window);
         return window;
+    }
+
+    /**
+     * Queries documented OS support without creating a window or accessing JavaFX internals.
+     * This query does not require the FX thread. A supported mode can still fail at creation
+     * or display because of missing module access or a native call failure.
+     *
+     * @return an immutable snapshot of supported modes and features
+     * @throws IllegalStateException if native OS version detection fails
+     */
+    public TitleBarCapabilities getTitleBarCapabilities() {
+        return TitleBarBackend.current().capabilities();
     }
 
     static WindowStatus correctPlacement(WindowStatus saved, int defaultWidth, int defaultHeight) {

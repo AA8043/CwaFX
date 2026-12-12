@@ -6,12 +6,15 @@ import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyEvent;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.AnchorPane;
 import javafx.scene.layout.Region;
 import javafx.util.Duration;
-import org.a8043.cwaFX.*;
+import org.a8043.cwaFX.AppConfig;
+import org.a8043.cwaFX.BeanKey;
+import org.a8043.cwaFX.CwaFX;
+import org.a8043.cwaFX.I18n;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.KeyPressEvent;
 import org.a8043.cwaFX.keyMapping.KeyMapping;
@@ -25,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -422,6 +426,28 @@ class WindowLifecycleTest {
                 return null;
             });
         } finally { onFx(() -> { window.dispose(); return null; }); }
+    }
+
+    @Test
+    void legacyCreationKeepsSystemTitleBarAndUnsupportedModesDoNotRegisterAWindow() throws Exception {
+        onFx(() -> {
+            Fixture fixture = fixture();
+            Window normal = fixture.create("normal");
+            try {
+                assertEquals(TitleBarMode.SYSTEM, normal.getTitleBarMode());
+                assertNull(normal.getTitleBarContent());
+                assertSame(normal.getPane(), normal.getStage().getScene().getRoot());
+                assertThrows(IllegalStateException.class, () -> normal.setTitleBarContent(new Label("bar")));
+                if (!fixture.creator.getTitleBarCapabilities().supports(TitleBarMode.CUSTOM)) {
+                    assertThrows(UnsupportedOperationException.class, () -> fixture.creator.create(
+                        "unsupported", "modal.info", 500, 400, WindowOptions.customTitleBar()));
+                    assertEquals(List.of(normal), fixture.creator.getWindows());
+                }
+            } finally {
+                normal.dispose();
+            }
+            return null;
+        });
     }
 
     private static void settleNativeWindow() throws Exception {

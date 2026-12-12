@@ -115,6 +115,8 @@ windowCreator.resetWindowPlacement("main");
 `WindowCreator` 默认加载 `defaultStyles/light.css`。可用 `setStyles`、`addStyle` 和 `removeStyle` 更新所有已创建窗口的样式；深色主题资源为
 `WindowCreator.DARK_STYLE`。
 
+详见[自定义窗口标题栏](window-title-bars.md)：支持按窗口启用 Windows 原生外观定制或自定义内容，并保留原生窗口交互。
+
 ## 页面导航
 
 标注 `@FxmlView` 的控制器可以作为页面，通过注解名称在窗口内切换。控制器实现 `Page<T>` 后，会在页面每次变为可见前收到进入参数：

@@ -6,9 +6,9 @@ import javafx.animation.*;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
-import javafx.event.EventHandler;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
+import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -25,10 +25,10 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 import lombok.Getter;
 import org.a8043.cwaFX.I18n;
+import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.commands.CommandContext;
 import org.a8043.cwaFX.commands.CommandPalette;
 import org.a8043.cwaFX.commands.CommandRegistry;
-import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.events.KeyPressEvent;
 import org.a8043.cwaFX.keyMapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
@@ -43,11 +43,26 @@ public class Window {
     private final WindowCreator windowCreator;
     @Getter
     private final String name;
+    /**
+     * Underlying Stage for title, icon, size, window state and close-event configuration.
+     * Use {@link #show()} to display NATIVE/CUSTOM windows so native initialization runs.
+     * Do not replace their Scene/root, change StageStyle or install another native window procedure.
+     *
+     * @return this window's Stage
+     */
     @Getter
     private final Stage stage;
+    /**
+     * Content container for pages, modals and notifications, separate from the title bar.
+     * Navigation updates this container without replacing custom title bar content.
+     *
+     * @return the live application content pane
+     */
     @Getter
     private final StackPane pane = new StackPane();
     private final Scene scene;
+    private final WindowChrome chrome;
+    private boolean applyingChrome;
     private VBox notificationContainer;
     @Getter
     private final WindowStatus status;
@@ -63,6 +78,10 @@ public class Window {
     private boolean disposed;
 
     Window(WindowCreator windowCreator, String name, Stage stage, int defaultWidth, int defaultHeight) {
+        this(windowCreator, name, stage, defaultWidth, defaultHeight, WindowOptions.system());
+    }
+
+    Window(WindowCreator windowCreator, String name, Stage stage, int defaultWidth, int defaultHeight, WindowOptions options) {
         this.windowCreator = windowCreator;
         this.name = name;
         this.stage = stage;
@@ -115,10 +134,11 @@ public class Window {
         stage.setScene(scene);
         updateStyle();
         setup(pane);
+        chrome = new WindowChrome(stage, pane, options);
     }
 
     private boolean recordGeometry() {
-        return !resettingPlacement && !stage.isMaximized() && !stage.isIconified() && !stage.isFullScreen();
+        return !resettingPlacement && !applyingChrome && !stage.isMaximized() && !stage.isIconified() && !stage.isFullScreen();
     }
 
     void resetPlacement() {
@@ -144,9 +164,93 @@ public class Window {
         windowCreator.updateStatusJson(this);
     }
 
+    /**
+     * Shows this window on the FX thread, preparing and installing native title bar integration
+     * before display in NATIVE/CUSTOM mode. Use this method for enhanced modes so initialization
+     * and failure cleanup run; direct Stage {@code show()} or {@code showAndWait()} bypass them.
+     *
+     * <p>Hiding the Stage detaches native bindings; showing it again obtains a fresh native handle
+     * and reinstalls them. If initialization fails, this display attempt is cleaned up and the
+     * window is hidden; the caller may correct the cause and retry.
+     *
+     * @throws IllegalStateException if called outside the FX thread, the window is disposed,
+     *                               native integration fails, or an earlier runtime title bar
+     *                               failure prevents reuse
+     */
     public void show() {
         requireActive();
-        stage.show();
+        applyingChrome = chrome.mode() != TitleBarMode.SYSTEM;
+        try {
+            chrome.show();
+        } finally {
+            applyingChrome = false;
+        }
+    }
+
+    /**
+     * Returns the mode fixed at window creation; it cannot be changed at runtime.
+     *
+     * @return the non-null title bar mode
+     */
+    public TitleBarMode getTitleBarMode() {
+        return chrome.mode();
+    }
+
+    /**
+     * Returns the requested appearance, which may differ from the effective native theme
+     * when CUSTOM mode automatically chooses button contrast from CSS.
+     *
+     * @return the non-null requested appearance
+     */
+    public TitleBarAppearance getTitleBarAppearance() {
+        return chrome.appearance();
+    }
+
+    /**
+     * Returns the current CUSTOM content, including a framework-created {@link WindowTitleBar}.
+     * Native window buttons are outside this node. Modify attached content on the FX thread.
+     *
+     * @return the content node, or {@code null} in other modes or after disposal
+     */
+    public Node getTitleBarContent() {
+        return chrome.content();
+    }
+
+    /**
+     * Updates NATIVE/CUSTOM appearance on the FX thread. A hidden window stores the request
+     * for its next display; a visible window applies it immediately. Unsupported explicit
+     * attributes fail without fallback. CUSTOM caption and text colors must be styled with CSS.
+     *
+     * <p>If a native update fails, the previous configuration is retained and restoration is
+     * attempted. If restoration also fails, the Stage is hidden to avoid a partially updated frame.
+     *
+     * @param appearance the non-null replacement appearance
+     * @throws NullPointerException          if {@code appearance} is {@code null}
+     * @throws IllegalArgumentException      if CUSTOM mode is given native caption or text colors
+     * @throws UnsupportedOperationException if an explicit attribute is unsupported by the OS
+     * @throws IllegalStateException         if called outside the FX thread, the window is disposed,
+     *                                       the mode is SYSTEM, or a native update fails
+     */
+    public void setTitleBarAppearance(TitleBarAppearance appearance) {
+        requireActive();
+        chrome.setAppearance(appearance);
+    }
+
+    /**
+     * Replaces CUSTOM title bar content on the FX thread, preserving the native window buttons.
+     * Passing {@code null} creates a fresh built-in {@link WindowTitleBar}. Passing the current
+     * non-null content has no effect. A replaced framework-created component is closed;
+     * application-supplied bindings, listeners and component lifecycles remain the caller's responsibility.
+     *
+     * @param node unattached replacement content, the current content, or {@code null} for the default
+     * @throws IllegalArgumentException if a different node already belongs to a parent or Scene
+     * @throws IllegalStateException    if called outside the FX thread, the window is disposed,
+     *                                  the mode is not CUSTOM, or native geometry updating fails
+     * @see TitleBarRole
+     */
+    public void setTitleBarContent(Node node) {
+        requireActive();
+        chrome.setContent(node);
     }
 
     public <T> void navigate(String pageName, T parameter) {
@@ -216,7 +320,9 @@ public class Window {
         requireFxThread();
         if (disposed) return;
         disposed = true;
-        List<Runnable> cleanup = new ArrayList<>(listenerCleanup);
+        List<Runnable> cleanup = new ArrayList<>();
+        cleanup.add(chrome::close);
+        cleanup.addAll(listenerCleanup);
         listenerCleanup.clear();
         for (ModalController<?> modal : List.copyOf(modals)) cleanup.add(modal::finishClose);
         for (NotificationController notice : List.copyOf(notifications)) cleanup.add(notice::dispose);
@@ -232,8 +338,9 @@ public class Window {
         cleanup.add(() -> windowCreator.removeWindow(this));
         Throwable failure = null;
         for (Runnable action : cleanup) {
-            try { action.run(); }
-            catch (RuntimeException | Error exception) {
+            try {
+                action.run();
+            } catch (RuntimeException | Error exception) {
                 if (failure == null) failure = exception;
                 else if (failure != exception) failure.addSuppressed(exception);
             }
@@ -242,10 +349,12 @@ public class Window {
         if (failure != null) throw new IllegalStateException("Window cleanup failed: " + name, failure);
     }
 
-    private static final Duration MODAL_OPEN_DURATION  = Duration.millis(220);
+    private static final Duration MODAL_OPEN_DURATION = Duration.millis(220);
     private static final Duration MODAL_CLOSE_DURATION = Duration.millis(180);
 
-    /** Opens the explicitly registered commands for this window. No shortcut is installed automatically. */
+    /**
+     * Opens the explicitly registered commands for this window. No shortcut is installed automatically.
+     */
     public ModalController<CommandPalette> showCommandPalette() {
         requireActive();
         if (commandPalette != null && !commandPalette.isClosing()) {
@@ -260,14 +369,18 @@ public class Window {
         view.maxHeightProperty().bind(javafx.beans.binding.Bindings.max(120, pane.heightProperty().subtract(128)));
         ModalController<CommandPalette> controller = showModal(I18n.get("command.title"), view);
         commandPalette = controller;
-        view.setOnCloseRequest(() -> { view.close(); controller.close(); });
+        view.setOnCloseRequest(() -> {
+            view.close();
+            controller.close();
+        });
         controller.addCleanup(() -> {
             view.close();
             view.maxWidthProperty().unbind();
             view.maxHeightProperty().unbind();
             if (commandPalette == controller) {
                 commandPalette = null;
-                if (!disposed && previousFocus != null && previousFocus.getScene() == scene) previousFocus.requestFocus();
+                if (!disposed && previousFocus != null && previousFocus.getScene() == scene)
+                    previousFocus.requestFocus();
             }
         });
         Platform.runLater(view::focusSearch);
