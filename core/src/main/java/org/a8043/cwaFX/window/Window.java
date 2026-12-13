@@ -279,6 +279,7 @@ public class Window {
     public void dispose() {
         requireFxThread();
         if (disposed) return;
+        navigation.requireIdle();
         disposed = true;
         List<Runnable> cleanup = new ArrayList<>();
         cleanup.add(chrome::close);

@@ -25,28 +25,12 @@ public class MainController {
 
 ```java
 MaterialButton save = new MaterialButton("保存");
-save.
-
-setDefaultButton(true);
-save.
-
-setOnAction(event ->
-
-saveDocument());
-    save.
-
-loadingProperty().
-
-bind(saving);
-save.
-
-setRippleColor(Color.WHITE);
-save.
-
-setRippleDuration(Duration.millis(300));
-    save.
-
-setRippleEnabled(true);
+save.setDefaultButton(true);
+save.setOnAction(event ->saveDocument());
+save.loadingProperty().bind(saving);
+save.setRippleColor(Color.WHITE);
+save.setRippleDuration(Duration.millis(300));
+save.setRippleEnabled(true);
 ```
 
 `loading` 默认为 `false`。加载期间居中显示 `MaterialSpinner`，隐藏文字和图标，并按正常内容计算尺寸。
@@ -203,6 +187,8 @@ window.replace("editPage", 1001L);
 ```
 
 可通过 `canGoBack()` 控制返回操作；根页调用 `back()` 会抛出 `IllegalStateException`。导航方法应在 JavaFX Application Thread 调用。
+同一窗口在页面创建、激活、显示或释放期间再次调用导航或 `dispose()` 时会抛出 `IllegalStateException`。
+返回结果回调在历史栈提交后执行，可以发起下一次导航。
 
 ## 后台任务
 

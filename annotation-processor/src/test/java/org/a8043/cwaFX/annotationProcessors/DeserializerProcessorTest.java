@@ -8,10 +8,11 @@ class DeserializerProcessorTest extends ProcessorTestSupport {
         compile("""
             import cn.hutool.json.JSONObject;
             import org.a8043.cwaFX.annotations.settings.Deserializer;
+            import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
             class TestCase {
-                @Deserializer private void load(JSONObject json) {}
+                @Deserializer private static SettingsUpdate<TestCase> load(JSONObject json) { return bean -> {}; }
                 static class Other {
-                    @Deserializer <T extends JSONObject> void load(T json) {}
+                    @Deserializer static SettingsUpdate<Other> load(JSONObject json) { return bean -> {}; }
                 }
             }
             """, new DeserializerProcessor()).assertSuccess();
@@ -47,14 +48,26 @@ class DeserializerProcessorTest extends ProcessorTestSupport {
     }
 
     @Test
-    void rejectsNonVoidReturnType() throws Exception {
+    void rejectsLegacyInstanceDeserializer() throws Exception {
         compile("""
             import cn.hutool.json.JSONObject;
             import org.a8043.cwaFX.annotations.settings.Deserializer;
             class TestCase {
-                @Deserializer Void load(JSONObject json) { return null; }
+                @Deserializer void load(JSONObject json) {}
             }
-            """, new DeserializerProcessor()).assertError("@Deserializer method must return void");
+            """, new DeserializerProcessor()).assertError("@Deserializer method must be static");
+    }
+
+    @Test
+    void rejectsWrongUpdateType() throws Exception {
+        compile("""
+            import cn.hutool.json.JSONObject;
+            import org.a8043.cwaFX.annotations.settings.Deserializer;
+            import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
+            class TestCase {
+                @Deserializer static SettingsUpdate<String> load(JSONObject json) { return null; }
+            }
+            """, new DeserializerProcessor()).assertError("@Deserializer method must return SettingsUpdate");
     }
 
     @Test
@@ -70,15 +83,16 @@ class DeserializerProcessorTest extends ProcessorTestSupport {
     }
 
     @Test
-    void DoesNotCountInheritedDeserializers() throws Exception {
+    void doesNotCountInheritedDeserializers() throws Exception {
         compile("""
             import cn.hutool.json.JSONObject;
             import org.a8043.cwaFX.annotations.settings.Deserializer;
+            import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
             class Base {
-                @Deserializer void load(JSONObject json) {}
+                @Deserializer static SettingsUpdate<Base> load(JSONObject json) { return bean -> {}; }
             }
             class TestCase extends Base {
-                @Deserializer void restore(JSONObject json) {}
+                @Deserializer static SettingsUpdate<TestCase> restore(JSONObject json) { return bean -> {}; }
             }
             """, new DeserializerProcessor()).assertSuccess();
     }

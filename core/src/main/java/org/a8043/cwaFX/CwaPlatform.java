@@ -70,11 +70,10 @@ public class CwaPlatform {
         if (!fxAvailable && !Platform.isFxApplicationThread()) {
             throw new IllegalStateException("The JavaFX application is not running.");
         }
-        if (Platform.isFxApplicationThread()) {
-            task.run();
-        } else {
-            Platform.runLater(task);
-        }
+        if (Platform.isFxApplicationThread()) task.run();
+        else Platform.runLater(() -> {
+            if (fxAvailable) task.run();
+        });
     }
 
     /**
@@ -89,16 +88,22 @@ public class CwaPlatform {
      * @throws RuntimeException if the callback fails or waiting is interrupted
      */
     public static <R> R runOnFxThread(Supplier<R> task) {
+        return runOnFxThread(cwa, task, true);
+    }
+
+    static <R> R runOnFxThread(CwaFX activeApp, Supplier<R> task, boolean requireAvailable) {
         if (Platform.isFxApplicationThread()) {
+            AppContext.checkCancellation();
             return task.get();
         }
-        if (!fxAvailable) {
+        if ((requireAvailable && !fxAvailable) || (activeApp != null && activeApp.getFxStopping().isDone())) {
             throw new IllegalStateException("The JavaFX application is not running.");
         }
         CompletableFuture<R> result = new CompletableFuture<>();
         Supplier<R> invocation = AppContext.carryLifecycle(task);
         try {
             Platform.runLater(() -> {
+                if (activeApp != null && activeApp.getFxStopping().isDone()) return;
                 try {
                     result.complete(invocation.get());
                 } catch (Throwable throwable) {
@@ -108,11 +113,10 @@ public class CwaPlatform {
         } catch (IllegalStateException exception) {
             throw new IllegalStateException("Unable to schedule work on the JavaFX application thread", exception);
         }
-        CwaFX activeApp = cwa;
         try {
             if (activeApp == null) return result.get();
-            CompletableFuture.anyOf(result, activeApp.getFxStopped()).get();
-            if (!result.isDone()) throw new IllegalStateException("JavaFX stopped before the queued task ran.");
+            CompletableFuture.anyOf(result, activeApp.getFxStopping()).get();
+            if (!result.isDone()) throw new IllegalStateException("JavaFX is stopping before the queued task ran.");
             return result.get();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

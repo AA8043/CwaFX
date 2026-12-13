@@ -3,9 +3,36 @@ package org.a8043.cwaFX;
 import org.a8043.cwaFX.events.NewBeanEvent;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class BeanRemovalTest {
+    @Test
+    void rejectsIncompatibleRegistrationsBeforeDispatchOrReplacement() {
+        CwaFX app = new CwaFX(BeanRemovalTest.class, new String[0]);
+        AppContext context = app.getContext();
+        AtomicInteger events = new AtomicInteger();
+        app.addOnEvent(event -> {
+            if (event instanceof NewBeanEvent) events.incrementAndGet();
+        });
+        BeanKey parent = new BeanKey(Number.class, "value");
+        BeanKey service = new BeanKey(CharSequence.class, "text");
+        BeanKey primitive = new BeanKey(int.class, "primitive");
+        Integer value = 12;
+        context.addBean(parent, value);
+        context.addBean(service, "service");
+        context.addBean(primitive, value);
+
+        assertThrows(IllegalArgumentException.class, () -> context.addBean(parent, "wrong"));
+        assertThrows(IllegalArgumentException.class, () -> context.addBean(primitive, 12L));
+        assertThrows(IllegalArgumentException.class, () -> context.addBean(new BeanKey(void.class, "void"), value));
+        assertSame(value, context.findBeanExact(Number.class, "value"));
+        assertEquals("service", context.findBean(CharSequence.class, ""));
+        assertSame(value, context.getBean(int.class, "primitive"));
+        assertEquals(3, events.get());
+    }
+
     @Test
     void removalUsesIdentityAndKeepsLifecycleRecordsUntilLastAliasIsRemoved() throws Exception {
         AppContext context = new CwaFX(BeanRemovalTest.class, new String[0]).getContext();

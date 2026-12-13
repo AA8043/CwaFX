@@ -84,4 +84,5 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("cwafx.test.classpath", classpath.asPath)
 }

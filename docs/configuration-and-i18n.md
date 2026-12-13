@@ -43,6 +43,40 @@ public class UserSettings {
 
 实际文件位于 `settingsBaseDir/settings.json`。首次运行且文件不存在时使用字段默认值。
 
+自动映射通过无参构造器创建独立的设置草稿，并在草稿上调用 setter。构造器应为草稿创建独立的可变数据。
+解析和校验成功后，框架将 JSON 中对应的可写字段提交到原 Bean。注入字段和 `final` 字段由 Bean 自身管理。
+依赖构造参数、跨字段赋值或已有 Bean 状态的设置类可以使用自定义事务。
+
+自定义 `@Deserializer` 需要从原来的 `void deserialize(JSONObject)` 迁移到静态方法。解析和校验在该方法中完成，
+返回的 `SettingsUpdate<T>` 在 JavaFX 线程以一次状态赋值提交。序列化仍可通过 `@Serializer` 使用已有的 JSON 格式。
+
+```java
+import cn.hutool.json.JSONObject;
+import org.a8043.cwaFX.annotations.Settings;
+import org.a8043.cwaFX.annotations.bean.Bean;
+import org.a8043.cwaFX.annotations.settings.Deserializer;
+import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
+
+@Bean
+@Settings("settings.json")
+public class NavigationSettings {
+    private String home = "dashboard";
+
+    public String getHome() {
+        return home;
+    }
+
+    @Deserializer
+    private static SettingsUpdate<NavigationSettings> deserialize(JSONObject json) {
+        String home = json.getStr("home", "dashboard");
+        if (home.isBlank()) throw new IllegalArgumentException("home must not be blank");
+        return bean -> bean.home = home;
+    }
+}
+```
+
+读取、解析或校验失败时，Bean 保留加载前的值。应用完成初始化后，退出时保存 Bean 的当前状态。
+
 ## 快捷键
 
 通过 `KeyMappings` 注册快捷键，并在 Bean 方法上使用 `@OnKeyPressed`：

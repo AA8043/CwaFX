@@ -22,6 +22,12 @@ public class FieldAccessor {
      */
     Object object;
 
+    @SneakyThrows
+    Object get() {
+        field.setAccessible(true);
+        return field.get(object);
+    }
+
     /**
      * Enables reflective access and assigns the field. Reflection failures propagate to the caller.
      *

@@ -81,11 +81,13 @@ public class CwaFX {
     @Getter(AccessLevel.PACKAGE)
     private final CountDownLatch fxLoadLatch = new CountDownLatch(1);
     private final AtomicReference<Throwable> fxLoadFailure = new AtomicReference<>();
-    private final CompletableFuture<Void> fxStopped = new CompletableFuture<>();
+    private final CompletableFuture<Void> fxStopping = new CompletableFuture<>();
     private final List<Consumer<Event>> onEventList = new CopyOnWriteArrayList<>();
-    private final List<org.a8043.cwaFX.userEvent.Event> pendingUserEvents = new ArrayList<>();
+    private final Object userEventMonitor = new Object();
+    private final Deque<org.a8043.cwaFX.userEvent.Event> pendingUserEvents = new ArrayDeque<>();
     private final Set<String> corruptionEvents = new HashSet<>();
     private boolean startupEventsDispatched;
+    private boolean userEventsClosed;
 
     /**
      * Creates an unstarted application and installs it in {@link CwaPlatform}.
@@ -104,6 +106,7 @@ public class CwaFX {
         try {
             startApplication();
         } catch (RuntimeException | Error failure) {
+            closeUserEvents();
             context.failInitialization(failure);
             throw failure;
         }
@@ -226,7 +229,8 @@ public class CwaFX {
         if (destroying && !failures.isEmpty()) throw aggregateFailures(failures);
     }
 
-    private static void runEventCallback(boolean continueAfterFailure, List<Throwable> failures, Runnable callback) {
+    private void runEventCallback(boolean continueAfterFailure, List<Throwable> failures, Runnable callback) {
+        context.checkLifecycleCallback();
         if (!continueAfterFailure) {
             callback.run();
             return;
@@ -240,7 +244,10 @@ public class CwaFX {
 
     private static RuntimeException aggregateFailures(List<Throwable> failures) {
         Throwable first = failures.getFirst();
-        for (int index = 1; index < failures.size(); index++) first.addSuppressed(failures.get(index));
+        for (int index = 1; index < failures.size(); index++) {
+            Throwable failure = failures.get(index);
+            if (failure != first) first.addSuppressed(failure);
+        }
         if (first instanceof Error error) throw error;
         return new IllegalStateException("One or more application shutdown callbacks failed", first);
     }
@@ -264,38 +271,62 @@ public class CwaFX {
         return fxLoadLatch.getCount() != 0;
     }
 
-    CompletableFuture<Void> getFxStopped() {
-        return fxStopped;
+    CompletableFuture<Void> getFxStopping() {
+        return fxStopping;
     }
 
-    void signalFxStopped() {
-        CwaPlatform.markFxUnavailable();
-        fxStopped.complete(null);
+    void stopApplication() {
+        context.shutdown(() -> {
+            closeUserEvents();
+            CwaPlatform.markFxUnavailable();
+            fxStopping.complete(null);
+            dispatchEvent(new DestroyEvent());
+        });
     }
 
     /**
-     * Queues a user event until startup completes, then dispatches it synchronously.
+     * Queues user events in arrival order until the startup queue has drained.
+     * Subsequent events are dispatched synchronously.
      * Configuration corruption reports are delivered at most once per normalized absolute file path.
      *
      * @param event the user event
      */
-    public synchronized void publishUserEvent(org.a8043.cwaFX.userEvent.Event event) {
-        if (event instanceof ConfigurationCorruptedEvent corrupted) {
-            String path = corrupted.getFile().toPath().toAbsolutePath().normalize().toString();
-            if (!corruptionEvents.add(path)) return;
-        }
-        if (!startupEventsDispatched) {
-            pendingUserEvents.add(event);
-            return;
+    public void publishUserEvent(org.a8043.cwaFX.userEvent.Event event) {
+        Objects.requireNonNull(event, "User event must not be null.");
+        String corruptionPath = event instanceof ConfigurationCorruptedEvent corrupted
+            ? corrupted.getFile().toPath().toAbsolutePath().normalize().toString()
+            : null;
+        synchronized (userEventMonitor) {
+            if (userEventsClosed) throw new IllegalStateException("User event dispatch is closed.");
+            if (corruptionPath != null && !corruptionEvents.add(corruptionPath)) return;
+            if (!startupEventsDispatched) {
+                pendingUserEvents.addLast(event);
+                return;
+            }
         }
         notifyEvent(new UserEventWrapper(event));
     }
 
-    private synchronized void dispatchPendingUserEvents() {
-        startupEventsDispatched = true;
-        List<org.a8043.cwaFX.userEvent.Event> events = List.copyOf(pendingUserEvents);
-        pendingUserEvents.clear();
-        events.forEach(event -> notifyEvent(new UserEventWrapper(event)));
+    void dispatchPendingUserEvents() {
+        for (; ; ) {
+            org.a8043.cwaFX.userEvent.Event event;
+            synchronized (userEventMonitor) {
+                if (userEventsClosed) throw new IllegalStateException("User event dispatch is closed.");
+                event = pendingUserEvents.pollFirst();
+                if (event == null) {
+                    startupEventsDispatched = true;
+                    return;
+                }
+            }
+            notifyEvent(new UserEventWrapper(event));
+        }
+    }
+
+    private void closeUserEvents() {
+        synchronized (userEventMonitor) {
+            userEventsClosed = true;
+            pendingUserEvents.clear();
+        }
     }
 
     /**

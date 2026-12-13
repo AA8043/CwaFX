@@ -7,11 +7,7 @@ import lombok.NoArgsConstructor;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.*;
 import java.time.Instant;
 
 /**
@@ -29,12 +25,21 @@ public final class JsonFileStore {
      * @return the loaded object or an empty object
      */
     public static JSONObject read(File file, CwaFX cwaFX, Class<?> configurationType) {
-        if (!file.isFile()) return new JSONObject();
+        JSONObject value = readIfValid(file, cwaFX, configurationType);
+        return value == null ? new JSONObject() : value;
+    }
+
+    /**
+     * Reads a JSON object and reports corruption on failure.
+     * Returns {@code null} for missing or unreadable files and invalid JSON.
+     */
+    public static JSONObject readIfValid(File file, CwaFX cwaFX, Class<?> configurationType) {
+        if (!file.exists()) return null;
         try {
             return new JSONObject(Files.readString(file.toPath(), StandardCharsets.UTF_8));
         } catch (RuntimeException | IOException failure) {
             reportCorruption(file, cwaFX, configurationType, failure);
-            return new JSONObject();
+            return null;
         }
     }
 

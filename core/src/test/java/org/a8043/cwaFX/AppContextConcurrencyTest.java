@@ -1,10 +1,8 @@
 package org.a8043.cwaFX;
 
 import javafx.application.Platform;
-import org.a8043.cwaFX.annotations.bean.Autowired;
-import org.a8043.cwaFX.annotations.bean.Bean;
-import org.a8043.cwaFX.annotations.bean.Initialize;
-import org.a8043.cwaFX.annotations.bean.OnFXThread;
+import org.a8043.cwaFX.annotations.bean.*;
+import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.InitEvent;
 import org.a8043.cwaFX.events.NewBeanEvent;
 import org.junit.jupiter.api.BeforeAll;
@@ -23,6 +21,109 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Timeout(20)
 class AppContextConcurrencyTest {
+    @Test
+    void shutdownWakesStartupReadersAndStillLetsDestructionAccessTheBean() throws Exception {
+        CwaFX app = application(false, PublishingBean.class);
+        AppContext context = app.getContext();
+        PublishingBean bean = context.getBean(PublishingBean.class, "");
+        AtomicInteger destroys = new AtomicInteger();
+        try (ExecutorService background = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<PublishingBean> reader = background.submit(() -> context.findBean(PublishingBean.class, ""));
+            try {
+                assertBlocked(reader);
+                app.addOnEvent(event -> {
+                    if (!(event instanceof DestroyEvent)) return;
+                    assertSame(bean, context.findBean(PublishingBean.class, ""));
+                    assertInstanceOf(IllegalStateException.class, assertThrows(ExecutionException.class,
+                        () -> reader.get(2, TimeUnit.SECONDS)).getCause());
+                    destroys.incrementAndGet();
+                });
+                onFx(() -> {
+                    app.stopApplication();
+                    app.stopApplication();
+                    return null;
+                }).get(5, TimeUnit.SECONDS);
+                assertInstanceOf(IllegalStateException.class,
+                    assertThrows(ExecutionException.class, () -> reader.get(5, TimeUnit.SECONDS)).getCause());
+            } finally {
+                reader.cancel(true);
+            }
+        }
+        assertEquals(1, destroys.get());
+    }
+
+    @Test
+    void synchronouslyPublishesNestedEventsFromFxCallbacks() throws Exception {
+        CwaFX app = application(true, PublishingBean.class);
+        CwaPlatform.markFxAvailable();
+        PublishingBean bean = app.getContext().getBean(PublishingBean.class, "");
+        app.dispatchPendingUserEvents();
+        try (ExecutorService background = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> publish = background.submit(() -> app.publishUserEvent(new PublishedEvent(app, "outer")));
+            try {
+                publish.get(5, TimeUnit.SECONDS);
+            } finally {
+                publish.cancel(true);
+            }
+        }
+        assertEquals(List.of("outer", "nested", "outer finished"), bean.events);
+    }
+
+    @Test
+    void drainsStartupEventsInArrivalOrderIncludingEventsAddedDuringDrain() throws Exception {
+        CwaFX app = application(true, PublishingBean.class);
+        CwaPlatform.markFxAvailable();
+        PublishingBean bean = app.getContext().getBean(PublishingBean.class, "");
+        app.publishUserEvent(new PublishedEvent(app, "startup"));
+        app.publishUserEvent(new PublishedEvent(app, "already queued"));
+        try (ExecutorService background = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> drain = background.submit(app::dispatchPendingUserEvents);
+            try {
+                assertTrue(bean.startupEntered.await(5, TimeUnit.SECONDS));
+                app.publishUserEvent(new PublishedEvent(app, "concurrent"));
+                bean.resumeStartup.countDown();
+                drain.get(5, TimeUnit.SECONDS);
+            } finally {
+                bean.resumeStartup.countDown();
+                drain.cancel(true);
+            }
+        }
+        app.publishUserEvent(new PublishedEvent(app, "live"));
+        assertEquals(List.of("startup", "already queued", "nested startup", "concurrent", "live"), bean.events);
+    }
+
+    static final class PublishedEvent extends org.a8043.cwaFX.userEvent.Event {
+        final CwaFX app;
+        final String message;
+
+        PublishedEvent(CwaFX app, String message) {
+            this.app = app;
+            this.message = message;
+        }
+    }
+
+    @Bean
+    public static class PublishingBean {
+        final List<String> events = new CopyOnWriteArrayList<>();
+        final CountDownLatch startupEntered = new CountDownLatch(1);
+        final CountDownLatch resumeStartup = new CountDownLatch(1);
+
+        @OnEvent(PublishedEvent.class)
+        @OnFXThread
+        void receive(PublishedEvent event) throws InterruptedException {
+            assertTrue(Platform.isFxApplicationThread());
+            events.add(event.message);
+            if (event.message.equals("outer")) {
+                event.app.publishUserEvent(new PublishedEvent(event.app, "nested"));
+                events.add("outer finished");
+            } else if (event.message.equals("startup")) {
+                event.app.publishUserEvent(new PublishedEvent(event.app, "nested startup"));
+                startupEntered.countDown();
+                assertTrue(resumeStartup.await(5, TimeUnit.SECONDS));
+            }
+        }
+    }
+
     @BeforeAll
     static void startToolkit() throws Exception {
         CountDownLatch started = new CountDownLatch(1);

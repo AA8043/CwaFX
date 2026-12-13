@@ -53,6 +53,7 @@ public class Util {
     }
 
     private static void invoke(Method method, Object object, Object[] args) {
+        AppContext.checkCancellation();
         try {
             method.invoke(object, args);
         } catch (InvocationTargetException exception) {

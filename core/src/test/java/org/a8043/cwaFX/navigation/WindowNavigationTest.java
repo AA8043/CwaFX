@@ -13,6 +13,83 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WindowNavigationTest {
     @Test
+    void rejectsReentryDuringPushReplaceAndBackBeforeCreatingAnotherPage() {
+        PageRegistry registry = new PageRegistry();
+        AtomicReference<Node> displayed = new AtomicReference<>();
+        WindowNavigation navigation = new WindowNavigation(registry, displayed::set);
+        Node first = new Rectangle();
+        Node second = new Rectangle();
+        AtomicInteger firstReleased = new AtomicInteger();
+        AtomicInteger secondReleased = new AtomicInteger();
+        AtomicInteger failedReleased = new AtomicInteger();
+        AtomicInteger nestedCreated = new AtomicInteger();
+        AtomicReference<Runnable> firstActivation = new AtomicReference<>(() -> {
+        });
+        registry.registerFactory("first", () -> new PageDefinition("first", first,
+            (Page<Object>) parameter -> firstActivation.get().run(), firstReleased::incrementAndGet));
+        registry.registerFactory("second", () -> new PageDefinition("second", second, null, secondReleased::incrementAndGet));
+        registry.registerFactory("nested", () -> {
+            nestedCreated.incrementAndGet();
+            return new PageDefinition("nested", new Rectangle(), null);
+        });
+        registry.registerFactory("failed", () -> new PageDefinition("failed", new Rectangle(),
+            (Page<Object>) parameter -> navigation.navigate("nested", null), failedReleased::incrementAndGet));
+        navigation.navigate("first", null);
+
+        assertThrows(IllegalStateException.class, () -> navigation.navigate("failed", null));
+        assertThrows(IllegalStateException.class, () -> navigation.replace("failed", null));
+        assertSame(first, displayed.get());
+        assertFalse(navigation.canGoBack());
+        assertEquals(2, failedReleased.get());
+
+        navigation.navigate("second", null);
+        firstActivation.set(navigation::close);
+        assertThrows(IllegalStateException.class, navigation::back);
+        assertSame(second, displayed.get());
+        assertTrue(navigation.canGoBack());
+        assertEquals(0, nestedCreated.get());
+        assertEquals(0, secondReleased.get());
+
+        firstActivation.set(() -> {
+        });
+        navigation.back();
+        assertSame(first, displayed.get());
+        assertFalse(navigation.canGoBack());
+        navigation.close();
+        assertEquals(1, firstReleased.get());
+        assertEquals(1, secondReleased.get());
+    }
+
+    @Test
+    void deliversBackResultAfterCommitAndGuardsTheLeavingPageDisposer() {
+        PageRegistry registry = new PageRegistry();
+        AtomicReference<Node> displayed = new AtomicReference<>();
+        WindowNavigation navigation = new WindowNavigation(registry, displayed::set);
+        Node first = new Rectangle();
+        Node next = new Rectangle();
+        AtomicInteger released = new AtomicInteger();
+        registry.register("first", first, null);
+        registry.register("next", next, null);
+        registry.registerFactory("leaving", () -> new PageDefinition("leaving", new Rectangle(), null, () -> {
+            assertThrows(IllegalStateException.class, () -> navigation.replace("first", null));
+            released.incrementAndGet();
+        }));
+        navigation.navigate("first", null);
+        navigation.navigate("leaving", null, result -> {
+            assertEquals("done", result);
+            assertSame(first, displayed.get());
+            assertFalse(navigation.canGoBack());
+            navigation.navigate("next", null);
+        });
+        navigation.back("done");
+        assertSame(next, displayed.get());
+        assertTrue(navigation.canGoBack());
+        assertEquals(1, released.get());
+        navigation.close();
+        assertEquals(1, released.get());
+    }
+
+    @Test
     void closeReleasesHistoryEvenWhenCurrentPageThrowsAnError() {
         PageRegistry registry = new PageRegistry();
         AtomicInteger released = new AtomicInteger();

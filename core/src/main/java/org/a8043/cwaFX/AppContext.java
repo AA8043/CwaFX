@@ -48,6 +48,10 @@ public class AppContext {
     private static final ThreadLocal<Lifecycle> CURRENT = new ThreadLocal<>();
     @Getter(AccessLevel.NONE)
     private Lifecycle activeLifecycle;
+    @Getter(AccessLevel.NONE)
+    private Lifecycle shutdownLifecycle;
+    @Getter(AccessLevel.NONE)
+    private Set<Registration> deferredAtShutdown = Set.of();
     /**
      * Mutable window map available to framework integrations.
      */
@@ -72,6 +76,10 @@ public class AppContext {
     private static final class Lifecycle {
         final CompletableFuture<Void> finished = new CompletableFuture<>();
         final List<Registration> changed = new ArrayList<>();
+        final List<Registration> removed = new ArrayList<>();
+        final List<Runnable> undoOnShutdown = new ArrayList<>();
+        boolean initializationFinished;
+        volatile IllegalStateException cancellation;
     }
 
     /**
@@ -88,7 +96,10 @@ public class AppContext {
         return () -> {
             Lifecycle previous = CURRENT.get();
             if (captured != null) CURRENT.set(captured);
-            try { return callback.get(); }
+            try {
+                checkCancellation();
+                return callback.get();
+            }
             finally {
                 if (previous == null) CURRENT.remove();
                 else CURRENT.set(previous);
@@ -100,13 +111,34 @@ public class AppContext {
         return activeLifecycle != null && CURRENT.get() == activeLifecycle;
     }
 
+    static void checkCancellation() {
+        Lifecycle current = CURRENT.get();
+        if (current != null && current.cancellation != null) throw current.cancellation;
+    }
+
+    void checkLifecycleCallback() {
+        synchronized (lifecycleMonitor) {
+            checkCancellation();
+            if (shutdownLifecycle != null && !ownsShutdown()) throw stopping();
+        }
+    }
+
+    private static IllegalStateException stopping() {
+        return new IllegalStateException("The application is stopping.");
+    }
+
     /** Serializes lifecycle changes without holding a monitor while invoking user code. */
     <T> T lifecycle(Supplier<T> action) {
         boolean nested;
         synchronized (lifecycleMonitor) {
+            checkCancellation();
+            if (shutdownLifecycle != null) throw stopping();
             nested = ownsLifecycle();
         }
-        return nested ? action.get() : beginLifecycle(action);
+        if (!nested) return beginLifecycle(action);
+        T result = action.get();
+        checkCancellation();
+        return result;
     }
 
     private <T> T beginLifecycle(Supplier<T> action) {
@@ -114,6 +146,8 @@ public class AppContext {
         for (;;) {
             CompletableFuture<Void> pending;
             synchronized (lifecycleMonitor) {
+                checkCancellation();
+                if (shutdownLifecycle != null) throw stopping();
                 if (activeLifecycle == null) {
                     transaction = new Lifecycle();
                     activeLifecycle = transaction;
@@ -126,32 +160,98 @@ public class AppContext {
         Lifecycle previous = CURRENT.get();
         CURRENT.set(transaction);
         Throwable failure = null;
-        try { return action.get(); }
+        try {
+            checkCancellation();
+            return action.get();
+        }
         catch (RuntimeException | Error exception) {
             failure = exception;
             throw exception;
         } finally {
-            synchronized (lifecycleMonitor) {
-                for (Registration registration : transaction.changed.reversed()) {
-                    if (registration.removed) continue;
-                    if (failure != null) {
-                        registration.ready.completeExceptionally(failure);
-                        if (registration.previous != null) registrations.put(registration.key, registration.previous);
-                        discardFailedBean(registration.bean);
-                    } else if (registration.ready.isCompletedExceptionally()) {
-                        if (registration.previous != null) registrations.put(registration.key, registration.previous);
-                    } else if (!deferred(registration)) {
-                        registration.ready.complete(registration.bean);
-                        for (Registration replaced = registration.previous;
-                             replaced != null && !replaced.ready.isDone(); replaced = replaced.previous) {
-                            replaced.ready.complete(registration.bean);
-                        }
-                        registration.previous = null;
+            try {
+                synchronized (lifecycleMonitor) {
+                    checkCancellation();
+                    finishLifecycle(transaction, failure);
+                }
+            } finally {
+                if (previous == null) CURRENT.remove();
+                else CURRENT.set(previous);
+            }
+        }
+    }
+
+    private void finishLifecycle(Lifecycle transaction, Throwable failure) {
+        transaction.removed.forEach(this::finishRemoval);
+        if (failure == null && transaction.initializationFinished) {
+            initializationComplete = true;
+            transaction.changed.addAll(registrations.values().stream()
+                .filter(entry -> !entry.ready.isDone() && !transaction.changed.contains(entry)).toList());
+        }
+        for (Registration registration : transaction.changed.reversed()) {
+            if (registration.removed) continue;
+            if (failure != null) {
+                registration.ready.completeExceptionally(failure);
+                if (registration.previous != null) registrations.put(registration.key, registration.previous);
+                discardFailedBean(registration.bean);
+            } else if (registration.ready.isCompletedExceptionally()) {
+                if (registration.previous != null) registrations.put(registration.key, registration.previous);
+            } else if (!deferred(registration)) {
+                registration.ready.complete(registration.bean);
+                for (Registration replaced = registration.previous;
+                     replaced != null && !replaced.ready.isDone(); replaced = replaced.previous) {
+                    replaced.ready.complete(registration.bean);
+                }
+                registration.previous = null;
+            }
+        }
+        activeLifecycle = null;
+        transaction.finished.complete(null);
+    }
+
+    /**
+     * Runs destruction on FX without waiting for background callbacks to return.
+     */
+    void shutdown(Runnable destroy) {
+        if (!Platform.isFxApplicationThread()) {
+            throw new IllegalStateException("Application shutdown requires the JavaFX application thread.");
+        }
+        Lifecycle cleanup = new Lifecycle();
+        synchronized (lifecycleMonitor) {
+            if (shutdownLifecycle != null) return;
+            shutdownLifecycle = cleanup;
+            if (activeLifecycle != null) {
+                Lifecycle transaction = activeLifecycle;
+                IllegalStateException cancellation = stopping();
+                transaction.cancellation = cancellation;
+                for (Runnable undo : transaction.undoOnShutdown.reversed()) {
+                    try {
+                        undo.run();
+                    } catch (RuntimeException | Error failure) {
+                        cancellation.addSuppressed(failure);
                     }
                 }
+                transaction.changed.forEach(entry -> entry.ready.completeExceptionally(cancellation));
                 activeLifecycle = null;
                 transaction.finished.complete(null);
             }
+            deferredAtShutdown = registrations.values().stream()
+                .filter(entry -> !entry.ready.isDone()).collect(Collectors.toUnmodifiableSet());
+            IllegalStateException cancellation = stopping();
+            for (Registration registration : deferredAtShutdown) {
+                for (Registration entry = registration; entry != null; entry = entry.previous) {
+                    entry.ready.completeExceptionally(cancellation);
+                }
+            }
+        }
+        Lifecycle previous = CURRENT.get();
+        CURRENT.set(cleanup);
+        try {
+            destroy.run();
+        } finally {
+            synchronized (lifecycleMonitor) {
+                deferredAtShutdown = Set.of();
+            }
+            cleanup.cancellation = stopping();
             if (previous == null) CURRENT.remove();
             else CURRENT.set(previous);
         }
@@ -162,7 +262,7 @@ public class AppContext {
             && classes.getAnnotation(registration.bean.getClass(), Bean.class) != null;
     }
 
-    private synchronized void discardFailedBean(Object bean) {
+    private void discardFailedBean(Object bean) {
         initializedBeans.remove(bean);
         injectionFailures.keySet().removeIf(accessor -> accessor.getObject() == bean);
     }
@@ -186,9 +286,11 @@ public class AppContext {
     private Object read(Registration registration) {
         if (registration == null) return null;
         synchronized (lifecycleMonitor) {
+            checkCancellation();
+            if (ownsShutdown() && deferredAtShutdown.contains(registration)) return registration.bean;
             if (!registration.ready.isDone() && (ownsLifecycle()
-                || (activeLifecycle == null && !initializationComplete
-                    && Thread.currentThread() == bootstrapThread))) {
+                                                 || (shutdownLifecycle == null && activeLifecycle == null && !initializationComplete
+                                                     && Thread.currentThread() == bootstrapThread))) {
                 if (registration.bean == null) {
                     throw new IllegalStateException("Circular bean construction: " + registration.key);
                 }
@@ -199,7 +301,15 @@ public class AppContext {
     }
 
     private List<Registration> snapshot() {
-        synchronized (lifecycleMonitor) { return List.copyOf(registrations.values()); }
+        synchronized (lifecycleMonitor) {
+            checkCancellation();
+            if (ownsShutdown()) {
+                return registrations.values().stream()
+                    .filter(entry -> !entry.ready.isCompletedExceptionally() || deferredAtShutdown.contains(entry))
+                    .toList();
+            }
+            return List.copyOf(registrations.values());
+        }
     }
 
     /**
@@ -218,8 +328,8 @@ public class AppContext {
      *
      * @return pending fields and their resolution rules
      */
-    public synchronized Map<FieldAccessor, PendingDependency> getInjectionFailures() {
-        return Collections.unmodifiableMap(new LinkedHashMap<>(injectionFailures));
+    public Map<FieldAccessor, PendingDependency> getInjectionFailures() {
+        return Collections.unmodifiableMap(pendingInjections());
     }
 
     /**
@@ -229,7 +339,7 @@ public class AppContext {
      */
     public Set<Object> getInitializedBeans() {
         Collection<Object> visible = getBeans().values();
-        synchronized (this) {
+        synchronized (lifecycleMonitor) {
             Set<Object> result = Collections.newSetFromMap(new IdentityHashMap<>());
             visible.stream().filter(initializedBeans::contains).forEach(result::add);
             return Collections.unmodifiableSet(result);
@@ -342,12 +452,11 @@ public class AppContext {
             if (found != null) return found;
             Registration registration = reserve(key);
             try {
-                registration.bean = instantiate(clazz, args, key);
+                assignBean(registration, instantiate(clazz, args, key));
                 cwaFX.notifyEvent(new NewBeanEvent(key, registration.bean));
                 return registration;
             } catch (RuntimeException | Error failure) {
-                registration.ready.completeExceptionally(failure);
-                discardFailedBean(registration.bean);
+                failRegistration(registration, failure);
                 throw failure;
             }
         });
@@ -364,8 +473,53 @@ public class AppContext {
      * @throws IllegalStateException if no suitable public constructor exists or construction fails
      */
     public <T> T createPageBean(Class<T> clazz) {
+        synchronized (lifecycleMonitor) {
+            checkCancellation();
+            if (shutdownLifecycle != null) throw stopping();
+        }
         BeanKey key = new BeanKey(clazz, "page-" + UUID.randomUUID());
         return (T) instantiate(clazz, new Object[0], key);
+    }
+
+    /**
+     * Commits a prepared settings update on the FX thread during application startup.
+     *
+     * @param commit the action that publishes prepared settings values
+     */
+    public void commitSettingsUpdate(Runnable commit) {
+        checkLifecycleCallback();
+        if (cwaFX.isFxStartupPending()) {
+            commit.run();
+        } else {
+            runOnFxThread(() -> {
+                checkLifecycleCallback();
+                commit.run();
+                return null;
+            });
+        }
+    }
+
+    /**
+     * Runs a framework action synchronously on FX for this context, including when
+     * the toolkit was started independently of the application.
+     *
+     * @param action the action to run
+     * @param <T>    the result type
+     * @return the action result
+     */
+    public <T> T runOnFxThread(Supplier<T> action) {
+        return CwaPlatform.runOnFxThread(cwaFX, action, !cwaFX.isFxStartupPending());
+    }
+
+    /**
+     * Returns whether settings should be saved when handling a destruction event.
+     *
+     * @return whether the context can save settings
+     */
+    public boolean canSaveSettings() {
+        synchronized (lifecycleMonitor) {
+            return shutdownLifecycle == null || initializationComplete;
+        }
     }
 
     /**
@@ -403,18 +557,23 @@ public class AppContext {
      *
      * @param key the non-null registration key
      * @param bean the non-null instance
+     * @throws IllegalArgumentException if the instance does not match the declared type.
+     *         Primitive keys accept their corresponding wrapper types, except for {@code void}.
      * @throws RuntimeException if registration callbacks fail or lifecycle coordination fails
      */
     public void addBean(BeanKey key, Object bean) {
         Objects.requireNonNull(key, "Bean key must not be null.");
         Objects.requireNonNull(bean, "Bean must not be null.");
+        Class<?> type = Objects.requireNonNull(key.getClazz(), "Bean key type must not be null.");
+        if (!wrap(type).isInstance(bean)) {
+            throw new IllegalArgumentException("Cannot register " + bean.getClass().getTypeName() + " as " + key);
+        }
         lifecycle(() -> {
             Registration registration = reserve(key);
-            registration.bean = bean;
+            assignBean(registration, bean);
             try { cwaFX.notifyEvent(new NewBeanEvent(key, bean)); }
             catch (RuntimeException | Error failure) {
-                registration.ready.completeExceptionally(failure);
-                discardFailedBean(bean);
+                failRegistration(registration, failure);
                 throw failure;
             }
             return null;
@@ -433,33 +592,82 @@ public class AppContext {
     public boolean removeBean(BeanKey key, Object expectedBean) {
         Objects.requireNonNull(key, "Bean key must not be null.");
         Objects.requireNonNull(expectedBean, "Expected bean must not be null.");
-        return lifecycle(() -> {
-            synchronized (lifecycleMonitor) {
-                Registration registration = registrations.get(key);
-                boolean removed = registration != null && registration.bean == expectedBean;
-                if (removed) {
-                    registrations.remove(key);
-                    for (Registration entry = registration; entry != null; entry = entry.previous) {
-                        entry.removed = true;
-                        entry.ready.completeExceptionally(new IllegalStateException("Bean removed: " + key));
-                    }
-                    registration.previous = null;
-                }
+        synchronized (lifecycleMonitor) {
+            if (ownsShutdown()) {
+                return removeRegistration(key, expectedBean);
+            }
+        }
+        return lifecycle(() -> removeRegistration(key, expectedBean));
+    }
+
+    private boolean removeRegistration(BeanKey key, Object expectedBean) {
+        synchronized (lifecycleMonitor) {
+            checkCancellation();
+            Registration registration = registrations.get(key);
+            if (registration == null || registration.bean != expectedBean) {
                 if (registrations.values().stream().noneMatch(entry -> entry.bean == expectedBean)) {
                     discardFailedBean(expectedBean);
                 }
-                return removed;
+                return false;
             }
-        });
+            registrations.remove(key);
+            for (Registration entry = registration; entry != null; entry = entry.previous) entry.removed = true;
+            if (ownsLifecycle()) {
+                activeLifecycle.removed.add(registration);
+                activeLifecycle.undoOnShutdown.add(() -> {
+                    registrations.put(key, registration);
+                    for (Registration entry = registration; entry != null; entry = entry.previous)
+                        entry.removed = false;
+                });
+            } else {
+                finishRemoval(registration);
+            }
+            return true;
+        }
+    }
+
+    private void finishRemoval(Registration registration) {
+        IllegalStateException failure = new IllegalStateException("Bean removed: " + registration.key);
+        for (Registration entry = registration; entry != null; entry = entry.previous) {
+            entry.ready.completeExceptionally(failure);
+        }
+        registration.previous = null;
+        if (registrations.values().stream().noneMatch(entry -> entry.bean == registration.bean)) {
+            discardFailedBean(registration.bean);
+        }
     }
 
     private Registration reserve(BeanKey key) {
         synchronized (lifecycleMonitor) {
+            checkCancellation();
             Registration registration = new Registration(key);
             registration.previous = registrations.put(key, registration);
             activeLifecycle.changed.add(registration);
+            activeLifecycle.undoOnShutdown.add(() -> {
+                if (registration.previous == null) registrations.remove(key);
+                else registrations.put(key, registration.previous);
+            });
             return registration;
         }
+    }
+
+    private void assignBean(Registration registration, Object bean) {
+        synchronized (lifecycleMonitor) {
+            checkCancellation();
+            registration.bean = bean;
+        }
+    }
+
+    private void failRegistration(Registration registration, Throwable failure) {
+        synchronized (lifecycleMonitor) {
+            checkCancellation();
+            registration.ready.completeExceptionally(failure);
+            discardFailedBean(registration.bean);
+        }
+    }
+
+    private boolean ownsShutdown() {
+        return shutdownLifecycle != null && CURRENT.get() == shutdownLifecycle && Platform.isFxApplicationThread();
     }
 
     void completeInitialization() {
@@ -479,14 +687,14 @@ public class AppContext {
             }
         }
         synchronized (lifecycleMonitor) {
-            initializationComplete = true;
-            activeLifecycle.changed.addAll(registrations.values().stream()
-                .filter(entry -> !entry.ready.isDone() && !activeLifecycle.changed.contains(entry)).toList());
+            checkCancellation();
+            activeLifecycle.initializationFinished = true;
         }
     }
 
     void failInitialization(Throwable failure) {
         synchronized (lifecycleMonitor) {
+            if (shutdownLifecycle != null) return;
             for (Registration current : registrations.values()) {
                 for (Registration entry = current; entry != null; entry = entry.previous) {
                     entry.ready.completeExceptionally(failure);
@@ -501,9 +709,11 @@ public class AppContext {
      * @param bean the instance to check
      * @throws IllegalStateException if a required field injection remains unresolved
      */
-    public synchronized void assertBeanInjected(Object bean) {
-        if (injectionFailures.keySet().stream().anyMatch(accessor -> accessor.getObject() == bean)) {
-            throw new IllegalStateException("Unresolved required @Autowired dependencies for " + bean.getClass().getName());
+    public void assertBeanInjected(Object bean) {
+        synchronized (lifecycleMonitor) {
+            if (injectionFailures.keySet().stream().anyMatch(accessor -> accessor.getObject() == bean)) {
+                throw new IllegalStateException("Unresolved required @Autowired dependencies for " + bean.getClass().getName());
+            }
         }
     }
 
@@ -513,12 +723,19 @@ public class AppContext {
      * @param bean the instance to mark
      * @return {@code true} if it was not previously marked
      */
-    public synchronized boolean markBeanInitialized(Object bean) {
-        return initializedBeans.add(bean);
+    public boolean markBeanInitialized(Object bean) {
+        synchronized (lifecycleMonitor) {
+            checkLifecycleCallback();
+            boolean added = initializedBeans.add(bean);
+            if (added && ownsLifecycle()) activeLifecycle.undoOnShutdown.add(() -> initializedBeans.remove(bean));
+            return added;
+        }
     }
 
-    private synchronized boolean needsInitialization(Object bean) {
-        return !initializedBeans.contains(bean);
+    private boolean needsInitialization(Object bean) {
+        synchronized (lifecycleMonitor) {
+            return !initializedBeans.contains(bean);
+        }
     }
 
     /**
@@ -546,9 +763,17 @@ public class AppContext {
      * @param explicitName whether the annotation supplied the name
      * @param typeFallback whether unique-type lookup is allowed
      */
-    public synchronized void recordInjectionFailure(FieldAccessor accessor, String name, boolean explicitName,
+    public void recordInjectionFailure(FieldAccessor accessor, String name, boolean explicitName,
                                                     boolean typeFallback) {
-        injectionFailures.put(accessor, new PendingDependency(name, explicitName, typeFallback));
+        synchronized (lifecycleMonitor) {
+            checkLifecycleCallback();
+            PendingDependency previous = injectionFailures.put(accessor,
+                new PendingDependency(name, explicitName, typeFallback));
+            if (ownsLifecycle()) activeLifecycle.undoOnShutdown.add(() -> {
+                if (previous == null) injectionFailures.remove(accessor);
+                else injectionFailures.put(accessor, previous);
+            });
+        }
     }
 
     /**
@@ -556,8 +781,34 @@ public class AppContext {
      *
      * @param accessor the field and target instance
      */
-    public synchronized void clearInjectionFailure(FieldAccessor accessor) {
-        injectionFailures.remove(accessor);
+    public void clearInjectionFailure(FieldAccessor accessor) {
+        synchronized (lifecycleMonitor) {
+            checkLifecycleCallback();
+            PendingDependency previous = injectionFailures.remove(accessor);
+            if (previous != null && ownsLifecycle()) {
+                activeLifecycle.undoOnShutdown.add(() -> injectionFailures.put(accessor, previous));
+            }
+        }
+    }
+
+    /**
+     * Injects a dependency and records the previous value for shutdown cancellation.
+     *
+     * @param accessor   the field and target instance
+     * @param dependency the resolved bean
+     */
+    public void injectDependency(FieldAccessor accessor, Object dependency) {
+        synchronized (lifecycleMonitor) {
+            checkLifecycleCallback();
+            if (ownsLifecycle()) {
+                Object previous = accessor.get();
+                accessor.set(dependency);
+                activeLifecycle.undoOnShutdown.add(() -> accessor.set(previous));
+            } else {
+                accessor.set(dependency);
+            }
+            clearInjectionFailure(accessor);
+        }
     }
 
     /**
@@ -565,22 +816,24 @@ public class AppContext {
      *
      * @return a mutable snapshot; edits do not affect this context
      */
-    public synchronized Map<FieldAccessor, PendingDependency> pendingInjections() {
-        return new LinkedHashMap<>(injectionFailures);
+    public Map<FieldAccessor, PendingDependency> pendingInjections() {
+        synchronized (lifecycleMonitor) {
+            return new LinkedHashMap<>(injectionFailures);
+        }
     }
 
-    synchronized void assertNoPendingInjections() {
-        if (injectionFailures.isEmpty()) {
-            return;
+    void assertNoPendingInjections() {
+        synchronized (lifecycleMonitor) {
+            if (injectionFailures.isEmpty()) return;
+            String details = injectionFailures.entrySet().stream()
+                .map(entry -> entry.getKey().getObject().getClass().getName() + "."
+                              + entry.getKey().getField().getName() + " -> "
+                              + entry.getKey().getField().getType().getTypeName() + " named '"
+                              + entry.getValue().getName() + "'")
+                .sorted()
+                .collect(Collectors.joining(", "));
+            throw new IllegalStateException("Unresolved required @Autowired dependencies: " + details);
         }
-        String details = injectionFailures.entrySet().stream()
-            .map(entry -> entry.getKey().getObject().getClass().getName() + "."
-                          + entry.getKey().getField().getName() + " -> "
-                          + entry.getKey().getField().getType().getTypeName() + " named '"
-                          + entry.getValue().getName() + "'")
-            .sorted()
-            .collect(Collectors.joining(", "));
-        throw new IllegalStateException("Unresolved required @Autowired dependencies: " + details);
     }
 
     private Object instantiate(Class<?> clazz, Object[] suppliedArgs, BeanKey key) {

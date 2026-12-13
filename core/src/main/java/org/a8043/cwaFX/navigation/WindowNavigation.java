@@ -6,6 +6,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Maintains the page history for one window.
@@ -16,6 +17,7 @@ public final class WindowNavigation {
     private final Deque<PageEntry> history = new ArrayDeque<>();
     private final Object owner = new Object();
     private PageEntry current;
+    private boolean transitioning;
 
     public WindowNavigation(PageRegistry pageRegistry, Consumer<Node> displayPage) {
         this.pageRegistry = Objects.requireNonNull(pageRegistry, "The page registry must not be null.");
@@ -27,31 +29,34 @@ public final class WindowNavigation {
     }
 
     public <T, R> void navigate(String pageName, T parameter, Consumer<? super R> onResult) {
+        transition(() -> {
+            changePage(pageName, parameter, onResult, false);
+            return null;
+        });
+    }
+
+    public <T> void replace(String pageName, T parameter) {
+        transition(() -> {
+            changePage(pageName, parameter, null, true);
+            return null;
+        });
+    }
+
+    private void changePage(String pageName, Object parameter, Consumer<?> onResult, boolean replacing) {
         PageEntry next = PageEntry.forPage(pageRegistry.get(pageName).create(), parameter, onResult, owner);
         PageEntry previous = current;
         try {
             activate(next);
         } catch (RuntimeException | Error failure) {
             restore(previous, failure);
-            next.dispose();
-            throw failure;
-        }
-        if (previous != null) history.push(previous);
-        current = next;
-    }
-
-    public <T> void replace(String pageName, T parameter) {
-        PageEntry next = PageEntry.forPage(pageRegistry.get(pageName).create(), parameter, null, owner);
-        PageEntry previous = current;
-        try {
-            activate(next);
-        } catch (RuntimeException | Error failure) {
-            restore(previous, failure);
-            next.dispose();
+            disposeAfterFailure(next, failure);
             throw failure;
         }
         current = next;
-        if (previous != null) previous.dispose();
+        if (previous != null) {
+            if (replacing) previous.dispose();
+            else history.push(previous);
+        }
     }
 
     public boolean canGoBack() {
@@ -63,6 +68,24 @@ public final class WindowNavigation {
     }
 
     public <R> void back(R result) {
+        PageEntry leaving = transition(this::popPage);
+        Throwable resultFailure = null;
+        try {
+            leaving.deliverResult(result);
+        } catch (RuntimeException | Error failure) {
+            resultFailure = failure;
+            throw failure;
+        } finally {
+            Throwable failure = resultFailure;
+            transition(() -> {
+                if (failure == null) leaving.dispose();
+                else disposeAfterFailure(leaving, failure);
+                return null;
+            });
+        }
+    }
+
+    private PageEntry popPage() {
         if (history.isEmpty()) {
             throw new IllegalStateException("Cannot go back because the current page is the root page.");
         }
@@ -76,11 +99,7 @@ public final class WindowNavigation {
             throw failure;
         }
         current = history.pop();
-        try {
-            leaving.deliverResult(result);
-        } finally {
-            leaving.dispose();
-        }
+        return leaving;
     }
 
     private void activate(PageEntry entry) {
@@ -92,11 +111,43 @@ public final class WindowNavigation {
         try {
             displayPage.accept(entry == null ? null : entry.node());
         } catch (RuntimeException | Error restoreFailure) {
-            failure.addSuppressed(restoreFailure);
+            if (failure != restoreFailure) failure.addSuppressed(restoreFailure);
+        }
+    }
+
+    private static void disposeAfterFailure(PageEntry entry, Throwable failure) {
+        try {
+            entry.dispose();
+        } catch (RuntimeException | Error releaseFailure) {
+            if (failure != releaseFailure) failure.addSuppressed(releaseFailure);
+        }
+    }
+
+    /**
+     * Ensures no page transition is in progress before the owning window starts disposal.
+     */
+    public void requireIdle() {
+        if (transitioning) throw new IllegalStateException("Page navigation is already in progress.");
+    }
+
+    private <T> T transition(Supplier<T> action) {
+        requireIdle();
+        transitioning = true;
+        try {
+            return action.get();
+        } finally {
+            transitioning = false;
         }
     }
 
     public void close() {
+        transition(() -> {
+            releasePages();
+            return null;
+        });
+    }
+
+    private void releasePages() {
         Throwable failure = null;
         if (current != null) {
             try {

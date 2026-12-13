@@ -106,8 +106,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
             context.recordInjectionFailure(accessor, dependencyName, explicitName, allowTypeFallback);
             return;
         }
-        accessor.set(dependency);
-        context.clearInjectionFailure(accessor);
+        context.injectDependency(accessor, dependency);
     }
 
     private static void injectPendingDependencies(NewBeanEvent newBean, AppContext context) {
@@ -123,8 +122,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
                 dependency = context.findBean(field.getType(), "");
             }
             if (dependency != null) {
-                accessor.set(dependency);
-                context.clearInjectionFailure(accessor);
+                context.injectDependency(accessor, dependency);
             }
         }
     }
@@ -137,7 +135,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
                     Util.invokeMethod(method, bean);
                 } catch (RuntimeException | Error destroyFailure) {
                     if (failure == null) failure = destroyFailure;
-                    else failure.addSuppressed(destroyFailure);
+                    else if (failure != destroyFailure) failure.addSuppressed(destroyFailure);
                 }
             }
         }

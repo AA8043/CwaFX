@@ -5,7 +5,6 @@ import javafx.application.Platform;
 import javafx.stage.Stage;
 import lombok.AccessLevel;
 import lombok.Getter;
-import org.a8043.cwaFX.events.DestroyEvent;
 
 import java.util.Locale;
 
@@ -45,11 +44,6 @@ public class FXApp extends Application {
         if (cwaFX.isFxStartupPending()) {
             cwaFX.signalFxLoadFailure(new IllegalStateException("JavaFX stopped before application startup completed"));
         }
-        CwaPlatform.markFxUnavailable();
-        try {
-            cwaFX.notifyEvent(new DestroyEvent());
-        } finally {
-            cwaFX.signalFxStopped();
-        }
+        cwaFX.stopApplication();
     }
 }

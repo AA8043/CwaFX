@@ -4,6 +4,7 @@ import cn.hutool.json.JSONObject;
 import org.a8043.cwaFX.annotationHandlers.SettingsHandler;
 import org.a8043.cwaFX.annotations.Settings;
 import org.a8043.cwaFX.annotations.settings.Deserializer;
+import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.InitEvent;
 import org.a8043.cwaFX.userEvent.Event;
@@ -53,22 +54,21 @@ class SettingsHandlerTest {
     void restoresFieldsAndReportsCustomDeserializerFailures(boolean checked, @TempDir Path directory)
         throws Exception {
         Path settingsFile = directory.resolve("settings.json");
-        String contents = "{\"value\":\"saved value\"}";
+        String contents = "{\"value\":\"saved value\",\"checked\":" + checked + "}";
         Files.writeString(settingsFile, contents);
         RecordingCwaFX cwaFX = new RecordingCwaFX();
         setSettingsBaseDir(cwaFX, directory);
-        Exception failure = checked
-            ? new IOException("Invalid custom settings")
-            : new IllegalArgumentException("Invalid custom settings");
-        FailingSettings bean = cwaFX.getContext().getBean(FailingSettings.class, "", failure);
+        FailingSettings bean = cwaFX.getContext().getBean(FailingSettings.class, "", List.of("original"));
 
-        assertDoesNotThrow(() -> new SettingsHandler().onEvent(FailingSettings.class,
-            FailingSettings.class.getAnnotation(Settings.class), new InitEvent(1), cwaFX.getContext()));
+        SettingsHandler handler = new SettingsHandler();
+        Settings settings = FailingSettings.class.getAnnotation(Settings.class);
+        assertDoesNotThrow(() -> handler.onEvent(FailingSettings.class, settings, new InitEvent(1), cwaFX.getContext()));
 
         assertEquals("default", bean.getValue());
+        assertEquals(List.of("original"), bean.getNested().getFirst());
         assertEquals(1, cwaFX.corruptions.size());
         ConfigurationCorruptedEvent corrupted = cwaFX.corruptions.getFirst();
-        assertSame(failure, corrupted.getCause());
+        assertEquals(checked ? IOException.class : IllegalArgumentException.class, corrupted.getCause().getClass());
         assertEquals(settingsFile.toFile(), corrupted.getFile());
         assertEquals(FailingSettings.class, corrupted.getConfigurationType());
         assertTrue(corrupted.isBackupCreated());
@@ -79,6 +79,60 @@ class SettingsHandlerTest {
             assertEquals(1, backups.size());
             assertEquals(contents, Files.readString(backups.getFirst()));
         }
+        handler.onEvent(FailingSettings.class, settings, new DestroyEvent(), cwaFX.getContext());
+        JSONObject saved = new JSONObject(Files.readString(settingsFile));
+        assertEquals("original", saved.getJSONArray("nested").getJSONArray(0).getStr(0));
+    }
+
+    @Test
+    void commitsValidatedCustomUpdateToExistingBean(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("settings.json"), "{\"value\":\"saved value\"}");
+        CwaFX app = new CwaFX(SettingsHandlerTest.class, new String[0]);
+        setSettingsBaseDir(app, directory);
+        FailingSettings bean = app.getContext().getBean(FailingSettings.class, "", List.of("original"));
+
+        new SettingsHandler().onEvent(FailingSettings.class, FailingSettings.class.getAnnotation(Settings.class),
+            new InitEvent(1), app.getContext());
+
+        assertSame(bean, app.getContext().findBean(FailingSettings.class, ""));
+        assertEquals(List.of("saved value"), bean.getNested().getFirst());
+    }
+
+    @Test
+    void failedAutomaticSetterLeavesNestedDataAndWritebackIntact(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("settings.json");
+        Files.writeString(file, "{\"value\":\"changed\",\"nested\":[[\"invalid\"]]}");
+        RecordingCwaFX app = new RecordingCwaFX();
+        setSettingsBaseDir(app, directory);
+        AppContext context = app.getContext();
+        AutomaticSettings bean = context.getBean(AutomaticSettings.class, "");
+        List<List<String>> original = bean.getNested();
+        Settings settings = AutomaticSettings.class.getAnnotation(Settings.class);
+        SettingsHandler handler = new SettingsHandler();
+
+        handler.onEvent(AutomaticSettings.class, settings, new InitEvent(1), context);
+        assertEquals("default", bean.getValue());
+        assertSame(original, bean.getNested());
+        assertEquals(List.of("original"), original.getFirst());
+        assertEquals(1, app.corruptions.size());
+        handler.onEvent(AutomaticSettings.class, settings, new DestroyEvent(), context);
+        JSONObject saved = new JSONObject(Files.readString(file));
+        assertEquals("default", saved.getStr("value"));
+        assertEquals("original", saved.getJSONArray("nested").getJSONArray(0).getStr(0));
+    }
+
+    @Test
+    void invalidJsonDoesNotInvokeTheCustomParser(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("settings.json"), "invalid JSON");
+        RecordingCwaFX app = new RecordingCwaFX();
+        setSettingsBaseDir(app, directory);
+        FailingSettings bean = app.getContext().getBean(FailingSettings.class, "", List.of("original"));
+
+        new SettingsHandler().onEvent(FailingSettings.class, FailingSettings.class.getAnnotation(Settings.class),
+            new InitEvent(1), app.getContext());
+
+        assertEquals(1, app.corruptions.size());
+        assertEquals(List.of("original"), bean.getNested().getFirst());
     }
 
     @Test
@@ -86,14 +140,12 @@ class SettingsHandlerTest {
         Files.writeString(directory.resolve("settings.json"), "{}");
         RecordingCwaFX cwaFX = new RecordingCwaFX();
         setSettingsBaseDir(cwaFX, directory);
-        Error failure = new AssertionError("Deserializer failed");
-        cwaFX.getContext().getBean(ErrorSettings.class, "", failure);
 
         Error thrown = assertThrows(AssertionError.class, () -> new SettingsHandler().onEvent(
             ErrorSettings.class, ErrorSettings.class.getAnnotation(Settings.class),
             new InitEvent(1), cwaFX.getContext()));
 
-        assertSame(failure, thrown);
+        assertEquals("Deserializer failed", thrown.getMessage());
         assertTrue(cwaFX.corruptions.isEmpty());
     }
 
@@ -149,30 +201,47 @@ class SettingsHandlerTest {
 
     @Settings("settings.json")
     public static class FailingSettings extends SavedSettings {
-        private final Exception failure;
+        private List<List<String>> nested;
 
-        public FailingSettings(Exception failure) {
-            this.failure = failure;
+        public FailingSettings(List<String> initial) {
+            nested = List.of(new ArrayList<>(initial));
         }
 
         @Deserializer
-        private void deserialize(JSONObject json) throws Exception {
-            setValue(json.getStr("value"));
-            throw failure;
+        private static SettingsUpdate<FailingSettings> deserialize(JSONObject json) throws Exception {
+            List<List<String>> draft = List.of(new ArrayList<>());
+            draft.getFirst().add(json.getStr("value"));
+            if (json.containsKey("checked")) {
+                if (json.getBool("checked")) throw new IOException("Invalid custom settings");
+                throw new IllegalArgumentException("Invalid custom settings");
+            }
+            return bean -> bean.nested = draft;
+        }
+
+        public List<List<String>> getNested() {
+            return nested;
+        }
+    }
+
+    @Settings("settings.json")
+    public static class AutomaticSettings extends SavedSettings {
+        private List<List<String>> nested = List.of(new ArrayList<>(List.of("original")));
+
+        public List<List<String>> getNested() {
+            return nested;
+        }
+
+        public void setNested(List<List<String>> values) {
+            nested.getFirst().addAll(values.getFirst());
+            throw new IllegalArgumentException("Invalid nested settings");
         }
     }
 
     @Settings("settings.json")
     public static class ErrorSettings extends SavedSettings {
-        private final Error failure;
-
-        public ErrorSettings(Error failure) {
-            this.failure = failure;
-        }
-
         @Deserializer
-        private void deserialize(JSONObject json) {
-            throw failure;
+        private static SettingsUpdate<ErrorSettings> deserialize(JSONObject json) {
+            throw new AssertionError("Deserializer failed");
         }
     }
 
