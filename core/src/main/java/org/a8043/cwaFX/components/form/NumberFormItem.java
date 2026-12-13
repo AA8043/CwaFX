@@ -3,6 +3,10 @@ package org.a8043.cwaFX.components.form;
 import javafx.scene.Node;
 import org.a8043.cwaFX.components.MaterialTextField;
 
+/**
+ * A text field that converts input to a finite {@link Double}. Blank input is empty, and invalid numbers produce a
+ * conversion error.
+ */
 public class NumberFormItem extends TextFormItem {
     @Override
     protected Object normalizeValue(Object value) {
@@ -11,6 +15,9 @@ public class NumberFormItem extends TextFormItem {
         throw new IllegalArgumentException("Number form values must be finite numbers");
     }
 
+    /**
+     * {@return {@code Double.class}}
+     */
     @Override
     public Class<?> getValueType() {
         return Double.class;

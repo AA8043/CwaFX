@@ -18,6 +18,10 @@ import javafx.util.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Displays the selected {@link Tab}'s content below a header with an animated selection indicator and optional
+ * leading and trailing items.
+ */
 public class MaterialTabPane extends VBox {
     private final ObservableList<Tab> tabs = FXCollections.observableArrayList();
     private final ObjectProperty<Tab> selectedTab = new SimpleObjectProperty<>();
@@ -34,6 +38,9 @@ public class MaterialTabPane extends VBox {
     private static final Interpolator M3_EASING = Interpolator.SPLINE(0.2, 0.0, 0.0, 1.0);
     private Timeline indicatorTimeline;
 
+    /**
+     * Creates a tab pane with no tabs or header items.
+     */
     public MaterialTabPane() {
         getStyleClass().add("material-tab-pane");
         initUI();
@@ -191,6 +198,14 @@ public class MaterialTabPane extends VBox {
         }
     }
 
+    /**
+     * Selects a tab and optionally animates the header indicator. A change of selection also animates the incoming
+     * content.
+     *
+     * @param tab a tab in this pane, or {@code null} to clear the selection
+     * @param animate whether to animate the selection indicator
+     * @throws IllegalArgumentException if the tab does not belong to this pane
+     */
     public void selectTab(Tab tab, boolean animate) {
         if (tab != null && !tabs.contains(tab)) {
             throw new IllegalArgumentException("The selected tab is not part of this pane.");
@@ -216,26 +231,37 @@ public class MaterialTabPane extends VBox {
         }
     }
 
+    /** {@return the live, mutable list of tabs displayed by this pane} */
     public ObservableList<Tab> getTabs() {
         return tabs;
     }
 
+    /** {@return the property holding the selected tab, with {@code null} representing an empty selection} */
     public ObjectProperty<Tab> selectedTabProperty() {
         return selectedTab;
     }
 
+    /** {@return the selected tab, or {@code null} if there is no selection} */
     public Tab getSelectedTab() {
         return selectedTab.get();
     }
 
+    /**
+     * Selects a tab with an animated indicator transition.
+     *
+     * @param tab a tab in this pane, or {@code null} to clear the selection
+     * @throws IllegalArgumentException if the tab does not belong to this pane
+     */
     public void setSelectedTab(Tab tab) {
         selectTab(tab, true);
     }
 
+    /** {@return the live, mutable list of nodes displayed to the right of the tab header} */
     public ObservableList<Node> getTrailingItems() {
         return trailingBox.getChildren();
     }
 
+    /** {@return the live, mutable list of nodes displayed to the left of the tab header} */
     public ObservableList<Node> getLeadingItems() {
         return leadingBox.getChildren();
     }

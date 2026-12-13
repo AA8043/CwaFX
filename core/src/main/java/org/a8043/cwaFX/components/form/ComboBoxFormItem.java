@@ -6,18 +6,24 @@ import javafx.collections.ObservableList;
 import javafx.scene.Node;
 import javafx.scene.control.ComboBox;
 
+/**
+ * A {@link ComboBox}-backed field with string options.
+ */
 public class ComboBoxFormItem extends FormItem {
     private final ObservableList<String> options = FXCollections.observableArrayList();
 
+    /** Creates a combo-box field with an empty options list. */
     public ComboBoxFormItem() {
         InvalidationListener listener = _ -> requestRebuild();
         options.addListener(listener);
     }
 
+    /** {@return the live list of options, whose changes refresh the rendered field} */
     public ObservableList<String> getOptions() {
         return options;
     }
 
+    /** {@return {@code String.class}} */
     @Override
     public Class<?> getValueType() {
         return String.class;

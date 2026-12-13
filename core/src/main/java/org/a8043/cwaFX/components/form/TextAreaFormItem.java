@@ -3,7 +3,11 @@ package org.a8043.cwaFX.components.form;
 import javafx.scene.Node;
 import javafx.scene.control.TextArea;
 
+/**
+ * A multiline {@link TextArea}-backed field. Blank input is treated as empty.
+ */
 public class TextAreaFormItem extends FormItem {
+    /** {@return {@code String.class}} */
     @Override
     public Class<?> getValueType() {
         return String.class;

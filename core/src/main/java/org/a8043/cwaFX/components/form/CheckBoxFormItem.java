@@ -3,7 +3,11 @@ package org.a8043.cwaFX.components.form;
 import javafx.scene.Node;
 import javafx.scene.control.CheckBox;
 
+/**
+ * A {@link CheckBox}-backed field. A required checkbox must be selected.
+ */
 public class CheckBoxFormItem extends FormItem {
+    /** {@return {@code Boolean.class}} */
     @Override
     public Class<?> getValueType() {
         return Boolean.class;

@@ -18,9 +18,18 @@ import javafx.scene.transform.Scale;
 import javafx.util.Duration;
 import lombok.Getter;
 
+/**
+ * An outlined text input with a floating label, helper text, and an error state. Supports plain and masked text
+ * entry.
+ */
 public class MaterialTextField extends Region {
+    /**
+     * Determines how the text input displays its contents.
+     */
     public enum Type {
+        /** Displays text as entered. */
         NORMAL,
+        /** Masks the entered characters. */
         PASSWORD
     }
 
@@ -34,6 +43,7 @@ public class MaterialTextField extends Region {
     private static final double HELPER_GAP = 4;
     private static final Duration ANIM_DURATION = Duration.millis(150);
 
+    /** {@return the current editor, which is replaced when the input type changes} */
     @Getter
     private TextField textField;
     private final Label floatingLabel = new Label();
@@ -46,6 +56,7 @@ public class MaterialTextField extends Region {
     private Timeline labelAnimation;
     private Timeline focusAnimation;
 
+    /** {@return the property controlling whether the field uses its error styling} */
     @Getter
     private final BooleanProperty error = new SimpleBooleanProperty(false);
     private final StringProperty text = new SimpleStringProperty(this, "text", "");
@@ -54,10 +65,16 @@ public class MaterialTextField extends Region {
     private double floatTranslateY = 0;
     private boolean floating = false;
 
+    /** Creates a plain text input with an empty label. */
     public MaterialTextField() {
         this("");
     }
 
+    /**
+     * Creates a plain text input with a floating label.
+     *
+     * @param labelText the initial label text
+     */
     public MaterialTextField(String labelText) {
         getStyleClass().add("material-text-field");
         floatingLabel.getStyleClass().add("mtf-label");
@@ -247,30 +264,46 @@ public class MaterialTextField extends Region {
         return computePrefHeight(width);
     }
 
+    /** {@return the text property shared by the plain and password editors} */
     public StringProperty textProperty() {
         return text;
     }
 
+    /** {@return the current input contents} */
     public String getText() {
         return text.get();
     }
 
+    /**
+     * Replaces the text in the current editor.
+     *
+     * @param text the new input contents
+     */
     public void setText(String text) {
         this.text.set(text);
     }
 
+    /** {@return the current caret index in the editor} */
     public int getCaretPosition() {
         return textField == null ? 0 : textField.getCaretPosition();
     }
 
+    /** {@return the current selection anchor in the editor} */
     public int getAnchor() {
         return textField == null ? 0 : textField.getAnchor();
     }
 
+    /** {@return whether the inner text editor has focus} */
     public boolean isInputFocused() {
         return textField != null && textField.isFocused();
     }
 
+    /**
+     * Selects the specified range in the current editor. Positions beyond the end are clamped to the text length.
+     *
+     * @param anchor the fixed end of the selection
+     * @param caretPosition the moving end of the selection
+     */
     public void selectInputRange(int anchor, int caretPosition) {
         if (textField != null) {
             textField.selectRange(Math.min(anchor, textField.getLength()),
@@ -278,6 +311,14 @@ public class MaterialTextField extends Region {
         }
     }
 
+    /**
+     * Restores a selection and optionally requests focus for the current editor. Positions beyond the end are
+     * clamped to the text length.
+     *
+     * @param anchor the fixed end of the selection
+     * @param caretPosition the moving end of the selection
+     * @param focused whether to request focus
+     */
     public void restoreInputSelection(int anchor, int caretPosition, boolean focused) {
         if (textField == null) return;
         textField.selectRange(Math.min(anchor, textField.getLength()),
@@ -285,46 +326,73 @@ public class MaterialTextField extends Region {
         if (focused) textField.requestFocus();
     }
 
+    /** {@return the property controlling whether the editor masks its text} */
     public ObjectProperty<Type> typeProperty() {
         return type;
     }
 
+    /** {@return the configured input type} */
     public Type getType() {
         return type.get();
     }
 
+    /**
+     * Switches the editor type while preserving the current text and selection.
+     *
+     * @param type the input type, with {@code null} treated as {@link Type#NORMAL}
+     */
     public void setType(Type type) {
         this.type.set(type == null ? Type.NORMAL : type);
     }
 
+    /** {@return the floating label's text property} */
     public StringProperty labelTextProperty() {
         return floatingLabel.textProperty();
     }
 
+    /** {@return the text of the floating label} */
     public String getLabelText() {
         return floatingLabel.getText();
     }
 
+    /**
+     * Sets the floating label text.
+     *
+     * @param text the label text to display
+     */
     public void setLabelText(String text) {
         floatingLabel.setText(text);
     }
 
+    /** {@return the text property of the helper label below the editor} */
     public StringProperty helperTextProperty() {
         return helperLabel.textProperty();
     }
 
+    /** {@return the current helper text} */
     public String getHelperText() {
         return helperLabel.getText();
     }
 
+    /**
+     * Sets the helper text shown below the editor.
+     *
+     * @param text the helper text to display
+     */
     public void setHelperText(String text) {
         helperLabel.setText(text);
     }
 
+    /** {@return whether the field currently uses its error styling} */
     public boolean isError() {
         return error.get();
     }
 
+    /**
+     * Controls the field's visual error state.
+     *
+     * @param value whether to apply error styling
+     */
     public void setError(boolean value) {
         error.set(value);
     }

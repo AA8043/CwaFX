@@ -56,6 +56,11 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
     private final EventHandler<KeyEvent> keyPressed = this::keyPressed;
     private final EventHandler<KeyEvent> keyReleased = this::keyReleased;
 
+    /**
+     * Creates the default skin with input handling, press ripples, and a loading indicator.
+     *
+     * @param button the button managed by this skin
+     */
     public MaterialButtonSkin(MaterialButton button) {
         super(button);
         content.getStyleClass().add("button-content");
@@ -289,6 +294,9 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
         mnemonics.forEach(observedScene::removeMnemonic);
     }
 
+    /**
+     * Releases input listeners, scene accelerators, mnemonics, and animations installed by this skin.
+     */
     @Override
     public void dispose() {
         if (disposed) return;

@@ -33,9 +33,16 @@ import org.a8043.cwaFX.navigation.WindowNavigation;
 import java.util.*;
 import java.util.function.Consumer;
 
+/**
+ * A CwaFX window that manages its JavaFX {@link Stage}, page history, and overlays.
+ * Create windows through {@link WindowCreator}. Perform window operations on the JavaFX application thread.
+ */
 @Bean(single = false)
 public class Window {
     private final WindowCreator windowCreator;
+    /**
+     * {@return the name this window was registered under}
+     */
     @Getter
     private final String name;
     /**
@@ -57,6 +64,7 @@ public class Window {
     private final WindowChrome chrome;
     private boolean applyingChrome;
     private VBox notificationContainer;
+    /** {@return the live placement state used to persist the window's normal bounds and maximized preference} */
     @Getter
     private final WindowStatus status;
     private final int defaultWidth;
@@ -67,6 +75,7 @@ public class Window {
     private final Set<ModalController<?>> modals = new LinkedHashSet<>();
     private ModalController<CommandPalette> commandPalette;
     private final Set<NotificationController> notifications = new LinkedHashSet<>();
+    /** {@return whether this window has been permanently disposed} */
     @Getter
     private boolean disposed;
 
@@ -213,31 +222,79 @@ public class Window {
         chrome.setAppearance(appearance);
     }
 
+    /**
+     * Displays the registered page and adds the current page, if present, to the back history.
+     *
+     * @param <T> the page parameter type
+     * @param pageName the registered page name
+     * @param parameter the value passed to the page controller, which may be {@code null}
+     * @throws IllegalArgumentException if the page name is blank or unregistered
+     * @throws IllegalStateException if called outside the JavaFX application thread, the window is disposed,
+     *     navigation is already in progress, or the page node is in use by another window
+     */
     public <T> void navigate(String pageName, T parameter) {
         requireActive();
         navigation.navigate(pageName, parameter);
     }
 
+    /**
+     * Displays the registered page and associates a result callback with its history entry. The callback runs on
+     * the JavaFX application thread after a back operation restores the preceding page.
+     *
+     * @param <T> the page parameter type
+     * @param <R> the expected result type
+     * @param pageName the registered page name
+     * @param parameter the value passed to the page controller, which may be {@code null}
+     * @param onResult the callback for the result passed to {@link #back(Object)}, or {@code null} to omit it
+     * @throws IllegalArgumentException if the page name is blank or unregistered
+     * @throws IllegalStateException if called outside the JavaFX application thread, the window is disposed,
+     *     navigation is already in progress, or the page node is in use by another window
+     */
     public <T, R> void navigate(String pageName, T parameter, Consumer<? super R> onResult) {
         requireActive();
         navigation.navigate(pageName, parameter, onResult);
     }
 
+    /**
+     * Displays the registered page in place of the current page, preserving the earlier back history.
+     *
+     * @param <T> the page parameter type
+     * @param pageName the registered page name
+     * @param parameter the value passed to the page controller, which may be {@code null}
+     * @throws IllegalArgumentException if the page name is blank or unregistered
+     * @throws IllegalStateException if called outside the JavaFX application thread, the window is disposed,
+     *     navigation is already in progress, or the page node is in use by another window
+     */
     public <T> void replace(String pageName, T parameter) {
         requireActive();
         navigation.replace(pageName, parameter);
     }
 
+    /**
+     * Restores the preceding page and delivers {@code null} to the departing page's result callback, if present.
+     *
+     * @throws IllegalStateException if called outside the JavaFX application thread, the window is disposed,
+     *     navigation is already in progress, or the history is empty
+     */
     public void back() {
         requireActive();
         navigation.back();
     }
 
+    /**
+     * Restores the preceding page and delivers a result to the departing page's callback, if present.
+     *
+     * @param <R> the result type
+     * @param result the result passed to the callback, which may be {@code null}
+     * @throws IllegalStateException if called outside the JavaFX application thread, the window is disposed,
+     *     navigation is already in progress, or the history is empty
+     */
     public <R> void back(R result) {
         requireActive();
         navigation.back(result);
     }
 
+    /** {@return whether the window has a previous page in its navigation history} */
     public boolean canGoBack() {
         return navigation.canGoBack();
     }
@@ -272,9 +329,11 @@ public class Window {
     }
 
     /**
-     * Permanently releases this window on the FX thread. Repeated calls have no effect.
-     * Hiding or closing the Stage alone preserves it for reuse. Cleanup continues after
-     * callback failures, which are reported after all resources have been released.
+     * Permanently releases this window on the JavaFX application thread. Repeated calls on that thread have no
+     * effect. A Stage hidden or closed through JavaFX remains available for reuse until disposal.
+     *
+     * @throws IllegalStateException if called outside the JavaFX application thread, a page transition is in
+     *     progress, or cleanup reports a runtime exception after releasing resources
      */
     public void dispose() {
         requireFxThread();
@@ -314,7 +373,11 @@ public class Window {
     private static final Duration MODAL_CLOSE_DURATION = Duration.millis(180);
 
     /**
-     * Opens the explicitly registered commands for this window. No shortcut is installed automatically.
+     * Opens a modal for invoking registered commands in this window. If the palette is already open, focuses its
+     * search field and returns the existing controller. Applications can bind a shortcut to this method.
+     *
+     * @return the controller for the command palette modal
+     * @throws IllegalStateException if called outside the JavaFX application thread or the window is disposed
      */
     public ModalController<CommandPalette> showCommandPalette() {
         requireActive();
@@ -348,6 +411,15 @@ public class Window {
         return controller;
     }
 
+    /**
+     * Opens a centered, animated modal overlay inside the window.
+     *
+     * @param <N> the content node type
+     * @param name the title shown in the modal header
+     * @param node the content node
+     * @return a controller for the modal and its content
+     * @throws IllegalStateException if called outside the JavaFX application thread or the window is disposed
+     */
     public <N extends Node> ModalController<N> showModal(String name, N node) {
         requireActive();
         VBox modal = new VBox();
@@ -476,6 +548,12 @@ public class Window {
         modals.remove(controller);
     }
 
+    /**
+     * Displays a modal with a wrapping message and a localized confirmation button that closes it.
+     *
+     * @param text the message to show
+     * @throws IllegalStateException if called outside the JavaFX application thread or the window is disposed
+     */
     public void showTipModal(String text) {
         Label label = new Label(text);
         label.setWrapText(true);
@@ -487,6 +565,16 @@ public class Window {
         button.setOnAction(_ -> modalController.close());
     }
 
+    /**
+     * Shows a notification using the configured window location and display duration. A non-positive duration keeps
+     * it visible until dismissed or the window is disposed.
+     *
+     * @param name the suffix of the {@code notification-icon-} style class
+     * @param title the notification heading
+     * @param content the notification message
+     * @return the controller for dismissing the notification
+     * @throws IllegalStateException if called outside the JavaFX application thread or the window is disposed
+     */
     public NotificationController showNotification(String name, String title, String content) {
         requireActive();
         NotificationLocation location = windowCreator.getNotificationLocation();

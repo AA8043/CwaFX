@@ -3,7 +3,11 @@ package org.a8043.cwaFX.components.form;
 import javafx.scene.Node;
 import org.a8043.cwaFX.components.MaterialTextField;
 
+/**
+ * A single-line {@link MaterialTextField}-backed field. Blank input is treated as empty.
+ */
 public class TextFormItem extends FormItem {
+    /** {@return {@code String.class}} */
     @Override
     public Class<?> getValueType() {
         return String.class;

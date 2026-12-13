@@ -8,5 +8,11 @@ import javafx.concurrent.Task;
  */
 @FunctionalInterface
 public interface FormSubmitHandler {
+    /**
+     * Creates the task to execute for this submission on the JavaFX application thread.
+     *
+     * @param snapshot the detached input for the submission
+     * @return a fresh task in the {@link javafx.concurrent.Worker.State#READY READY} state
+     */
     Task<FormSubmitResult> createTask(FormSnapshot snapshot);
 }

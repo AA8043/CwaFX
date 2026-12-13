@@ -5,7 +5,11 @@ import javafx.scene.control.DatePicker;
 
 import java.time.LocalDate;
 
+/**
+ * A {@link DatePicker}-backed field for a calendar date.
+ */
 public class DateFormItem extends FormItem {
+    /** {@return {@code LocalDate.class}} */
     @Override
     public Class<?> getValueType() {
         return LocalDate.class;

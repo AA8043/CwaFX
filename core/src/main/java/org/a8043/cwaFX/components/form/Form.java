@@ -36,16 +36,29 @@ import java.util.*;
 @Slf4j
 @DefaultProperty("items")
 public class Form extends VBox {
+    /**
+     * Default localization key for the submit button label.
+     */
     public static final String DEFAULT_SUBMIT_TEXT_KEY = "form.submit";
 
+    /**
+     * Returns the live, mutable list of form items in display order. Mutations check that items and non-blank field
+     * names are unique, that each item belongs to this form or is unattached, and that the item's requirements
+     * accept its value type.
+     *
+     * @return the form item list
+     */
     @Getter
     private final ObservableList<FormItem> items = new FormItems(this);
+    /** {@return the live list of cross-field validators, invoked in registration order after field validation} */
     @Getter
     private final ObservableList<FormValidator> validators = FXCollections.observableArrayList();
     private final Map<FormItem, RenderedItem> renderedItems = new IdentityHashMap<>();
     private final Map<FormItem, Object> initialValues = new IdentityHashMap<>();
+    /** {@return the button that starts validation and submission} */
     @Getter
     private final MaterialButton submitButton = new MaterialButton();
+    /** {@return the button shown during asynchronous submission to request cancellation} */
     @Getter
     private final MaterialButton cancelButton = new MaterialButton();
     private final Label formError = new Label();
@@ -71,6 +84,7 @@ public class Form extends VBox {
     private Tasks tasks;
     private Submission active;
 
+    /** Creates an empty form with a localized submit button. */
     public Form() {
         getStyleClass().add("form");
         setSpacing(12);
@@ -99,7 +113,14 @@ public class Form extends VBox {
         rebuild();
     }
 
-    /** Returns false when busy, invalid or unable to start; true does not imply asynchronous success. */
+    /**
+     * Validates the current input and either dispatches a {@link FormSubmitEvent} or submits a background task.
+     * Validation errors are displayed on the corresponding fields or on the form.
+     *
+     * @return {@code true} if synchronous submission completed or a background task was started, or {@code false}
+     *     if the form is busy, the input is invalid, or submission could not start
+     * @throws IllegalStateException if called outside the JavaFX application thread
+     */
     public boolean submit() {
         requireFxThread();
         if (isSubmitting()) return false;
@@ -147,21 +168,76 @@ public class Form extends VBox {
         }
     }
 
-    /** Requests cooperative cancellation. It does not undo remote side effects. */
+    /**
+     * Requests cooperative cancellation of the active submission task. The task may already have performed side
+     * effects.
+     *
+     * @return whether an active task accepted the cancellation request
+     * @throws IllegalStateException if called outside the JavaFX application thread
+     */
     public boolean cancelSubmit() {
         requireFxThread();
         return active != null && active.task.cancel();
     }
 
-    public ObjectProperty<FormSubmitHandler> asyncSubmitHandlerProperty() { return asyncSubmitHandler; }
-    public FormSubmitHandler getAsyncSubmitHandler() { return asyncSubmitHandler.get(); }
-    public void setAsyncSubmitHandler(FormSubmitHandler handler) { asyncSubmitHandler.set(handler); }
-    public void setTasks(Tasks tasks) { requireFxThread(); requireIdle(); this.tasks = tasks; }
-    public Tasks getTasks() { return tasks; }
-    public ReadOnlyObjectProperty<FormSubmitResult> lastResultProperty() { return lastResult.getReadOnlyProperty(); }
-    public FormSubmitResult getLastResult() { return lastResult.get(); }
+    /**
+     * {@return the property holding the task factory used for asynchronous submissions}
+     *
+     * @see #setAsyncSubmitHandler(FormSubmitHandler)
+     */
+    public ObjectProperty<FormSubmitHandler> asyncSubmitHandlerProperty() { return asyncSubmitHandler;
+    }
 
-    /** Captures raw input and converted values without displaying errors or executing validators. */
+    /** {@return the configured task factory, or {@code null} if submission is synchronous} */
+    public FormSubmitHandler getAsyncSubmitHandler() { return asyncSubmitHandler.get();
+    }
+
+    /**
+     * Configures a task factory for asynchronous submission.
+     *
+     * @param handler the task factory, or {@code null} to clear it
+     * @throws IllegalStateException if called outside the JavaFX application thread or while submitting
+     * @throws IllegalArgumentException if a synchronous submission handler is already set and {@code handler} is
+     *     non-null
+     */
+    public void setAsyncSubmitHandler(FormSubmitHandler handler) { asyncSubmitHandler.set(handler);
+    }
+
+    /**
+     * Selects the service that executes submission tasks.
+     *
+     * @param tasks the task service, or {@code null} to use the application service
+     * @throws IllegalStateException if called outside the JavaFX application thread or while submitting
+     */
+    public void setTasks(Tasks tasks) { requireFxThread(); requireIdle(); this.tasks = tasks;
+    }
+
+    /** {@return the explicitly configured task service, or {@code null} to use the application service} */
+    public Tasks getTasks() { return tasks;
+    }
+
+    /**
+     * {@return the read-only property holding the latest submission outcome}
+     *
+     * @see #getLastResult()
+     */
+    public ReadOnlyObjectProperty<FormSubmitResult> lastResultProperty() { return lastResult.getReadOnlyProperty();
+    }
+
+    /**
+     * {@return the latest submission outcome, or {@code null} before submission, during validation or submission,
+     * after individual field validation fails, or after the result is cleared}
+     */
+    public FormSubmitResult getLastResult() { return lastResult.get();
+    }
+
+    /**
+     * Captures raw input, converted values, and conversion errors in item order. The UI and validation state are
+     * unaffected.
+     *
+     * @return a detached snapshot of the current input
+     * @throws IllegalStateException if called outside the JavaFX application thread
+     */
     public FormSnapshot snapshot() {
         requireFxThread();
         List<FormSnapshot.Field> fields = new ArrayList<>(items.size());
@@ -174,10 +250,26 @@ public class Form extends VBox {
         return new FormSnapshot(fields);
     }
 
-    /** Updates only named fields present in the map. Null explicitly clears a field. */
-    public void setValues(Map<String, ?> values) { writeValues(values, false); }
+    /**
+     * Updates the named fields supplied in the map and clears displayed validation errors and the last submission
+     * result. All supplied values are normalized before any field is written.
+     *
+     * @param values the named values to write, with {@code null} values clearing their fields
+     * @throws NullPointerException if {@code values} is {@code null}
+     * @throws IllegalArgumentException if a field name is unknown or an item rejects its value
+     * @throws IllegalStateException if called outside the JavaFX application thread or while submitting
+     */
+    public void setValues(Map<String, ?> values) { writeValues(values, false);
+    }
 
-    /** Updates named reset baselines and fills those same fields immediately. */
+    /**
+     * Updates reset baselines for the supplied named fields and writes those values immediately.
+     *
+     * @param values the named initial values, with {@code null} values clearing their fields
+     * @throws NullPointerException if {@code values} is {@code null}
+     * @throws IllegalArgumentException if a field name is unknown or an item rejects its value
+     * @throws IllegalStateException if called outside the JavaFX application thread or while submitting
+     */
     public void setInitialValues(Map<String, ?> values) { writeValues(values, true); }
 
     private void writeValues(Map<String, ?> values, boolean initial) {
@@ -198,7 +290,12 @@ public class Form extends VBox {
         lastResult.set(null);
     }
 
-    /** Restores all current items, including unnamed items, to their initial input. */
+    /**
+     * Restores all current items, including unnamed items, to their initial input and clears validation errors and
+     * the last submission result.
+     *
+     * @throws IllegalStateException if called outside the JavaFX application thread or while submitting
+     */
     public void reset() {
         requireFxThread();
         requireIdle();
@@ -304,11 +401,23 @@ public class Form extends VBox {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("Form operations require the FX thread");
     }
 
+    /**
+     * Observes one task through completion and applies its validation errors if the form layout still matches the
+     * submitted version.
+     */
     private final class Submission implements ChangeListener<Worker.State> {
         private final Task<FormSubmitResult> task;
         private final long version;
-        Submission(Task<FormSubmitResult> task, long version) { this.task = task; this.version = version; }
+        Submission(Task<FormSubmitResult> task, long version) { this.task = task; this.version = version;
+        }
 
+        /**
+         * Completes the submission when its task reaches a terminal state.
+         *
+         * @param observable the observed task state property
+         * @param oldState the previous task state
+         * @param state the new task state
+         */
         @Override
         public void changed(ObservableValue<? extends Worker.State> observable,
                                       Worker.State oldState, Worker.State state) {
@@ -331,35 +440,58 @@ public class Form extends VBox {
         }
     }
 
+    /** {@return the read-only property indicating whether validation or submission is in progress} */
     public ReadOnlyBooleanProperty submittingProperty() {
         return submitting.getReadOnlyProperty();
     }
 
+    /** {@return whether the form is validating input or processing a submission} */
     public boolean isSubmitting() {
         return submitting.get();
     }
 
+    /** {@return the localization key property for the submit button label} */
     public StringProperty submitTextKeyProperty() {
         return submitTextKey;
     }
 
+    /** {@return the configured localization key for the submit button label} */
     public String getSubmitTextKey() {
         return submitTextKey.get();
     }
 
+    /**
+     * Updates the submit button's localized label.
+     *
+     * @param submitTextKey the localization key, or {@code null} or blank to restore {@link
+     *     #DEFAULT_SUBMIT_TEXT_KEY}
+     */
     public void setSubmitTextKey(String submitTextKey) {
         this.submitTextKey.set(submitTextKey == null || submitTextKey.isBlank()
             ? DEFAULT_SUBMIT_TEXT_KEY : submitTextKey);
     }
 
+    /**
+     * {@return the property holding the synchronous submission event handler}
+     *
+     * @see #setOnSubmit(EventHandler)
+     */
     public ObjectProperty<EventHandler<FormSubmitEvent>> onSubmitProperty() {
         return onSubmit;
     }
 
+    /** {@return the synchronous submission event handler, or {@code null} if unset} */
     public EventHandler<FormSubmitEvent> getOnSubmit() {
         return onSubmit.get();
     }
 
+    /**
+     * Sets the handler for successful synchronous submissions.
+     *
+     * @param onSubmit the event handler, or {@code null} to clear it
+     * @throws IllegalStateException if called outside the JavaFX application thread or while submitting
+     * @throws IllegalArgumentException if a background task factory is already set and {@code onSubmit} is non-null
+     */
     public void setOnSubmit(EventHandler<FormSubmitEvent> onSubmit) {
         this.onSubmit.set(onSubmit);
     }
@@ -497,9 +629,24 @@ public class Form extends VBox {
         submitButton.setAlignment(Pos.CENTER);
     }
 
+    /**
+     * Holds the scene graph nodes created for one form item.
+     *
+     * @param row the rendered field row
+     * @param control the input control
+     * @param container the wrapper attached to the form
+     */
     private record RenderedItem(Node row, Node control, Node container) {
     }
 
+    /**
+     * Captures editor state across a rebuild.
+     *
+     * @param value the raw input
+     * @param anchor the selection anchor for a text editor
+     * @param caretPosition the caret position for a text editor
+     * @param focused whether the editor had focus
+     */
     private record EditorState(Object value, int anchor, int caretPosition, boolean focused) {
     }
 }

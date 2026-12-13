@@ -21,6 +21,10 @@ import javafx.util.Duration;
 
 import java.util.List;
 
+/**
+ * A circular, indeterminate progress indicator with a CSS-styleable stroke. The animation pauses when the spinner
+ * is hidden or its window is no longer showing.
+ */
 public final class MaterialSpinner extends Region {
     private static final double MIN_SWEEP = 10;
     private static final double SWEEP_DELTA = 260;
@@ -55,20 +59,30 @@ public final class MaterialSpinner extends Region {
         }
     };
 
+    /**
+     * {@return the CSS metadata for MaterialSpinner, including inherited properties}
+     */
     public static List<CssMetaData<? extends Styleable, ?>> getClassCssMetaData() {
         return CSS_FACTORY.getCssMetaData();
     }
 
+    /** {@return the CSS metadata for this MaterialSpinner} */
     @Override
     public List<CssMetaData<? extends Styleable, ?>> getCssMetaData() {
         return getClassCssMetaData();
     }
 
 
+    /** Creates a spinner with a preferred size of 40 by 40 logical pixels. */
     public MaterialSpinner() {
         this(40);
     }
 
+    /**
+     * Creates a spinner with a square preferred size.
+     *
+     * @param size the preferred width and height in logical pixels
+     */
     public MaterialSpinner(double size) {
         getStyleClass().add("material-spinner");
 
@@ -209,30 +223,49 @@ public final class MaterialSpinner extends Region {
         }
     }
 
+    /** {@return the styleable paint property for the spinner arc} */
     public ObjectProperty<Paint> colorProperty() {
         return color;
     }
 
+    /** {@return the paint used to draw the spinner arc} */
     public Paint getColor() {
         return color.get();
     }
 
+    /**
+     * Sets the paint used to draw the spinner arc.
+     *
+     * @param value the arc stroke paint
+     */
     public void setColor(Paint value) {
         color.set(value);
     }
 
+    /** {@return the styleable stroke width property for the spinner arc} */
     public DoubleProperty strokeWidthProperty() {
         return strokeWidth;
     }
 
+    /** {@return the configured arc stroke width in logical pixels} */
     public double getStrokeWidth() {
         return strokeWidth.get();
     }
 
+    /**
+     * Sets the arc stroke width.
+     *
+     * @param value the desired width in logical pixels
+     */
     public void setStrokeWidth(double value) {
         strokeWidth.set(value);
     }
 
+    /**
+     * Enables or pauses animation. Animation plays only while the spinner is visible in a showing window.
+     *
+     * @param value whether animation should be enabled
+     */
     public void setRunning(boolean value) {
         running.set(value);
     }

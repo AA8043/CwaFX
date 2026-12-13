@@ -27,6 +27,9 @@ import javafx.util.Duration;
 
 import java.util.List;
 
+/**
+ * A Material-style toggle with optional label text, a tooltip, and animated selection changes.
+ */
 public final class MaterialSwitch extends Region {
     private static final double DEFAULT_WIDTH = 52;
     private static final double DEFAULT_HEIGHT = 32;
@@ -95,10 +98,16 @@ public final class MaterialSwitch extends Region {
     private KeyCode armedKey;
     private double preferredSwitchHeight = DEFAULT_HEIGHT;
 
+    /** Creates an unselected switch with no label text. */
     public MaterialSwitch() {
         this(false);
     }
 
+    /**
+     * Creates a switch with the specified initial state.
+     *
+     * @param selected whether the switch starts selected
+     */
     public MaterialSwitch(boolean selected) {
         getStyleClass().add("material-switch");
         setMinSize(0, 0);
@@ -196,11 +205,21 @@ public final class MaterialSwitch extends Region {
         setSelected(selected);
     }
 
+    /**
+     * Creates an unselected switch with a custom preferred track height.
+     *
+     * @param size the preferred track height in logical pixels
+     */
     public MaterialSwitch(double size) {
         this();
         preferredSwitchHeight = size;
     }
 
+    /**
+     * Creates an unselected switch with a label.
+     *
+     * @param text the label text, with {@code null} treated as empty
+     */
     public MaterialSwitch(String text) {
         this();
         setText(text);
@@ -310,6 +329,10 @@ public final class MaterialSwitch extends Region {
         return getText() != null && !getText().isEmpty();
     }
 
+    /**
+     * Toggles selection and then fires an {@link ActionEvent} when the switch is enabled and its selected property
+     * is writable.
+     */
     public void fire() {
         if (!isDisabled() && !selected.isBound()) {
             setSelected(!isSelected());
@@ -317,6 +340,13 @@ public final class MaterialSwitch extends Region {
         }
     }
 
+    /**
+     * Queries an accessibility attribute, including the selected state and a label fallback for accessible text.
+     *
+     * @param attribute the requested accessibility attribute
+     * @param parameters the arguments for the query
+     * @return the value of the attribute, or {@code null} if unavailable
+     */
     @Override
     public Object queryAccessibleAttribute(AccessibleAttribute attribute, Object... parameters) {
         if (attribute == AccessibleAttribute.TEXT && getAccessibleText() == null && hasText()) {
@@ -326,125 +356,197 @@ public final class MaterialSwitch extends Region {
             : super.queryAccessibleAttribute(attribute, parameters);
     }
 
+    /**
+     * Performs a {@link AccessibleAction#FIRE FIRE} action through {@link #fire()} and delegates other actions to
+     * the superclass.
+     *
+     * @param action the requested accessibility action
+     * @param parameters the arguments for the action
+     */
     @Override
     public void executeAccessibleAction(AccessibleAction action, Object... parameters) {
         if (action == AccessibleAction.FIRE) fire();
         else super.executeAccessibleAction(action, parameters);
     }
 
+    /** {@return the CSS metadata for MaterialSwitch, including inherited properties} */
     public static List<CssMetaData<? extends Styleable, ?>> getClassCssMetaData() {
         return CSS_FACTORY.getCssMetaData();
     }
 
+    /** {@return the CSS metadata for this MaterialSwitch} */
     @Override
     public List<CssMetaData<? extends Styleable, ?>> getCssMetaData() {
         return getClassCssMetaData();
     }
 
+    /** {@return the selected state property} */
     public BooleanProperty selectedProperty() {
         return selected;
     }
 
+    /** {@return the label text property} */
     public StringProperty textProperty() {
         return text;
     }
 
+    /** {@return the text displayed beside the switch} */
     public String getText() {
         return text.get();
     }
 
+    /**
+     * Sets the text displayed beside the switch.
+     *
+     * @param value the label text, with {@code null} treated as empty
+     */
     public void setText(String value) {
         text.set(value == null ? "" : value);
     }
 
+    /** {@return the tooltip property} */
     public ObjectProperty<Tooltip> tooltipProperty() {
         return tooltip;
     }
 
+    /** {@return the installed tooltip, or {@code null} if unset} */
     public Tooltip getTooltip() {
         return tooltip.get();
     }
 
+    /**
+     * Replaces the tooltip installed on the switch.
+     *
+     * @param value the tooltip, or {@code null} to remove it
+     */
     public void setTooltip(Tooltip value) {
         tooltip.set(value);
     }
 
+    /** {@return whether the switch is selected} */
     public boolean isSelected() {
         return selected.get();
     }
 
+    /**
+     * Updates the selected state without firing an action event.
+     *
+     * @param value whether the switch should be selected
+     */
     public void setSelected(boolean value) {
         selected.set(value);
     }
 
+    /** {@return the property controlling selection animation} */
     public BooleanProperty animatedProperty() {
         return animated;
     }
 
+    /** {@return whether selection changes can animate} */
     public boolean isAnimated() {
         return animated.get();
     }
 
+    /**
+     * Controls whether selection changes animate when the switch is visible and enabled in a showing window.
+     *
+     * @param value whether to enable selection animation
+     */
     public void setAnimated(boolean value) {
         animated.set(value);
     }
 
+    /** {@return the styleable property for the selected track fill and outline} */
     public ObjectProperty<Paint> colorProperty() {
         return color;
     }
 
+    /** {@return the selected track fill and outline} */
     public Paint getColor() {
         return color.get();
     }
 
+    /**
+     * Sets the selected track fill and outline.
+     *
+     * @param value the paint to use
+     */
     public void setColor(Paint value) {
         color.set(value);
     }
 
+    /** {@return the styleable property for the unselected track fill} */
     public ObjectProperty<Paint> trackColorProperty() {
         return trackColor;
     }
 
+    /** {@return the unselected track fill} */
     public Paint getTrackColor() {
         return trackColor.get();
     }
 
+    /**
+     * Sets the unselected track fill.
+     *
+     * @param value the paint to use
+     */
     public void setTrackColor(Paint value) {
         trackColor.set(value);
     }
 
+    /** {@return the styleable property for the selected thumb paint} */
     public ObjectProperty<Paint> thumbColorProperty() {
         return thumbColor;
     }
 
+    /** {@return the selected thumb paint} */
     public Paint getThumbColor() {
         return thumbColor.get();
     }
 
+    /**
+     * Sets the selected thumb paint.
+     *
+     * @param value the paint to use
+     */
     public void setThumbColor(Paint value) {
         thumbColor.set(value);
     }
 
+    /** {@return the styleable property for the unselected thumb and track outline paint} */
     public ObjectProperty<Paint> unselectedThumbColorProperty() {
         return unselectedThumbColor;
     }
 
+    /** {@return the unselected thumb and track outline paint} */
     public Paint getUnselectedThumbColor() {
         return unselectedThumbColor.get();
     }
 
+    /**
+     * Sets the unselected thumb and track outline paint.
+     *
+     * @param value the paint to use
+     */
     public void setUnselectedThumbColor(Paint value) {
         unselectedThumbColor.set(value);
     }
 
+    /** {@return the action handler property} */
     public ObjectProperty<EventHandler<ActionEvent>> onActionProperty() {
         return onAction;
     }
 
+    /** {@return the action handler, or {@code null} if unset} */
     public EventHandler<ActionEvent> getOnAction() {
         return onAction.get();
     }
 
+    /**
+     * Sets the handler for actions generated by {@link #fire()}.
+     *
+     * @param value the handler, or {@code null} to clear it
+     */
     public void setOnAction(EventHandler<ActionEvent> value) {
         onAction.set(value);
     }

@@ -24,6 +24,9 @@ import java.util.UUID;
 @DefaultProperty("requirements")
 @EqualsAndHashCode
 public abstract class FormItem {
+    /**
+     * Default localization key for the required-field error.
+     */
     public static final String DEFAULT_REQUIRED_MESSAGE_KEY = "form.validation.required";
 
     private static final PseudoClass PSEUDO_ERROR = PseudoClass.getPseudoClass("form-error");
@@ -65,8 +68,26 @@ public abstract class FormItem {
         name.addListener(listener);
     }
 
-    public StringProperty nameProperty() { return name; }
-    public String getName() { return name.get(); }
+    /**
+     * {@return the writable, non-bindable field name property}
+     *
+     * @see #setName(String)
+     */
+    public StringProperty nameProperty() { return name;
+    }
+
+    /** {@return the field name used in snapshots and named updates, or an empty string for an unnamed field} */
+    public String getName() { return name.get();
+    }
+
+    /**
+     * Sets the field name used by the form's named APIs.
+     *
+     * @param value the name, or {@code null} or blank to leave the field unnamed
+     * @throws IllegalArgumentException if another item in the form already has that name
+     * @throws IllegalStateException if the item belongs to a form and the call is outside the JavaFX application
+     *     thread
+     */
     public void setName(String value) { name.set(value); }
 
     /** Validates a programmatic value before any field in a batch is changed. */
@@ -92,9 +113,7 @@ public abstract class FormItem {
         throw new IllegalArgumentException("Custom mutable values require FormItem.copyValue");
     }
 
-    /**
-     * Returns the Java type produced by this item when the form is submitted.
-     */
+    /** {@return the Java type produced when a non-empty value is read successfully} */
     public abstract Class<?> getValueType();
 
     /**
@@ -172,59 +191,89 @@ public abstract class FormItem {
         return new InputValue(null, ValidationResult.invalid(messageKey));
     }
 
+    /** {@return the property for the localization key for the field label} */
     public StringProperty labelKeyProperty() {
         return labelKey;
     }
 
+    /** {@return the configured key for the field label} */
     public String getLabelKey() {
         return labelKey.get();
     }
 
+    /**
+     * Sets the localization key for the field label.
+     *
+     * @param labelKey the key, or {@code null} to use an empty label
+     */
     public void setLabelKey(String labelKey) {
         this.labelKey.set(labelKey == null ? "" : labelKey);
     }
 
+    /** {@return the property for the localization key for the helper text} */
     public StringProperty helperTextKeyProperty() {
         return helperTextKey;
     }
 
+    /** {@return the configured key for the helper text} */
     public String getHelperTextKey() {
         return helperTextKey.get();
     }
 
+    /**
+     * Sets the localization key for the field's helper text.
+     *
+     * @param helperTextKey the key, or {@code null} to use empty helper text
+     */
     public void setHelperTextKey(String helperTextKey) {
         this.helperTextKey.set(helperTextKey == null ? "" : helperTextKey);
     }
 
+    /** {@return the property for the required state} */
     public BooleanProperty requiredProperty() {
         return required;
     }
 
+    /** {@return whether the form requires a value for this item} */
     public boolean isRequired() {
         return required.get();
     }
 
+    /**
+     * Controls whether the form rejects missing input for this item.
+     *
+     * @param required whether the form should require a value
+     */
     public void setRequired(boolean required) {
         this.required.set(required);
     }
 
+    /** {@return the property for the localization key for the required-field error} */
     public StringProperty requiredMessageKeyProperty() {
         return requiredMessageKey;
     }
 
+    /** {@return the configured key for the required-field error} */
     public String getRequiredMessageKey() {
         return requiredMessageKey.get();
     }
 
+    /**
+     * Sets the localization key for the error shown when required input is missing.
+     *
+     * @param requiredMessageKey the key, or {@code null} or blank to restore {@link #DEFAULT_REQUIRED_MESSAGE_KEY}
+     */
     public void setRequiredMessageKey(String requiredMessageKey) {
         this.requiredMessageKey.set(requiredMessageKey == null || requiredMessageKey.isBlank()
             ? DEFAULT_REQUIRED_MESSAGE_KEY : requiredMessageKey);
     }
 
+    /** {@return the live list of rules applied to converted values in list order} */
     public ObservableList<Requirement> getRequirements() {
         return requirements;
     }
 
+    /** {@return the current rendered control, or {@code null} if the item is detached} */
     public Node getControl() {
         return control;
     }
@@ -233,10 +282,22 @@ public abstract class FormItem {
         return configurationVersion.getReadOnlyProperty();
     }
 
+    /**
+     * Records the current control reference. A containing {@link Form} sets it when rendering or detaching the
+     * item.
+     *
+     * @param control the rendered control, or {@code null} to clear the reference
+     */
     public void setControl(Node control) {
         this.control = control;
     }
 
+    /**
+     * Holds a converted field value or its conversion error.
+     *
+     * @param value the converted value, or {@code null} when empty or invalid
+     * @param error the conversion error, or {@code null} if conversion succeeded
+     */
     protected record InputValue(Object value, ValidationResult error) {
     }
 

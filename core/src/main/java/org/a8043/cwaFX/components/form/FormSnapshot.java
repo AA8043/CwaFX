@@ -30,22 +30,86 @@ public final class FormSnapshot {
         return new FormSnapshot(fields);
     }
 
-    public int size() { return fields.size(); }
-    public Object getValue(int index) { return fields.get(index).valueCopy(); }
-    public Object getValue(String name) { return getValue(indexOf(name)); }
-    public Object getRawInput(int index) { return fields.get(index).rawCopy(); }
-    public Object getRawInput(String name) { return getRawInput(indexOf(name)); }
-    public ValidationResult getInputError(int index) { return fields.get(index).error(); }
-    public ValidationResult getInputError(String name) { return getInputError(indexOf(name)); }
-    public String getName(int index) { return fields.get(index).name(); }
+    /**
+     * {@return the number of captured fields, including unnamed fields}
+     */
+    public int size() { return fields.size();
+    }
 
+    /**
+     * {@return a copy of the converted value, or {@code null} for empty or invalid input}
+     *
+     * @param index the zero-based field index
+     * @throws IndexOutOfBoundsException if the index is outside the snapshot
+     */
+    public Object getValue(int index) { return fields.get(index).valueCopy();
+    }
+
+    /**
+     * {@return a copy of the converted value, or {@code null} for empty or invalid input}
+     *
+     * @param name the field name
+     * @throws IllegalArgumentException if the snapshot has no field with that name
+     */
+    public Object getValue(String name) { return getValue(indexOf(name));
+    }
+
+    /**
+     * {@return a copy of the input as captured from the control before conversion}
+     *
+     * @param index the zero-based field index
+     * @throws IndexOutOfBoundsException if the index is outside the snapshot
+     */
+    public Object getRawInput(int index) { return fields.get(index).rawCopy();
+    }
+
+    /**
+     * {@return a copy of the input as captured from the control before conversion}
+     *
+     * @param name the field name
+     * @throws IllegalArgumentException if the snapshot has no field with that name
+     */
+    public Object getRawInput(String name) { return getRawInput(indexOf(name));
+    }
+
+    /**
+     * {@return the input conversion error, or {@code null} if there was none}
+     *
+     * @param index the zero-based field index
+     * @throws IndexOutOfBoundsException if the index is outside the snapshot
+     */
+    public ValidationResult getInputError(int index) { return fields.get(index).error();
+    }
+
+    /**
+     * {@return the input conversion error, or {@code null} if there was none}
+     *
+     * @param name the field name
+     * @throws IllegalArgumentException if the snapshot has no field with that name
+     */
+    public ValidationResult getInputError(String name) { return getInputError(indexOf(name));
+    }
+
+    /**
+     * {@return the field name, or an empty string if unnamed}
+     *
+     * @param index the zero-based field index
+     * @throws IndexOutOfBoundsException if the index is outside the snapshot
+     */
+    public String getName(int index) { return fields.get(index).name();
+    }
+
+    /** {@return a new array of copied converted values in item order} */
     public Object[] getValues() {
         Object[] result = new Object[size()];
         for (int i = 0; i < size(); i++) result[i] = getValue(i);
         return result;
     }
 
-    /** Includes named fields even when their value is null. */
+    /**
+     * {@return an unmodifiable map of copied values in item order, including named fields whose value is {@code
+     * null}}
+     */
     public Map<String, Object> getNamedValues() {
         Map<String, Object> result = new LinkedHashMap<>();
         names.forEach((name, index) -> result.put(name, getValue(index)));
@@ -58,6 +122,15 @@ public final class FormSnapshot {
         return index;
     }
 
+    /**
+     * Stores the captured input and conversion result for one field.
+     *
+     * @param name the field name, or an empty string if unnamed
+     * @param value the converted value
+     * @param rawInput the unconverted control input
+     * @param error the conversion error, or {@code null} if conversion succeeded
+     * @param copier the function used to copy captured values
+     */
     record Field(String name, Object value, Object rawInput, ValidationResult error,
                  UnaryOperator<Object> copier) {
         Field {
