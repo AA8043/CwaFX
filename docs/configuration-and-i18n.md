@@ -15,6 +15,26 @@
 `defaultLanguage` 传给 `Locale.forLanguageTag`，必须使用 BCP 47 标签，如 `zh-CN`、`en-US`。
 不要填写 `zh_CN`；下划线格式用于资源文件名，不用于这个配置字段。
 
+## 日志
+
+CwaFX 默认在运行时提供 Log4j2。随库提供的 `log4j2.xml` 以 `DEBUG` 级别写入控制台和用户目录中的 `.simpleCode/logs/yyyy-MM-dd.log`。
+
+应用可复制默认文件，按需调整级别、输出位置和格式，再用 JVM 参数 `-Dlog4j2.configurationFile=/path/to/my-log4j2.xml` 指定应用配置文件。显式指定文件可避免多个 JAR 含有同名配置时受 classpath 顺序影响。
+
+更换后端时，从 CwaFX 依赖中排除 `org.apache.logging.log4j` 下的 `log4j-core` 和 `log4j-slf4j2-impl`，再添加应用使用的 SLF4J 2 provider。Gradle Kotlin DSL 示例使用 Logback。
+
+```kotlin
+dependencies {
+    implementation("io.github.aa8043:cwafx:{版本}") {
+        exclude(group = "org.apache.logging.log4j", module = "log4j-core")
+        exclude(group = "org.apache.logging.log4j", module = "log4j-slf4j2-impl")
+    }
+    runtimeOnly("ch.qos.logback:logback-classic:{版本}")
+}
+```
+
+Maven 应用可在 CwaFX 的 `<dependency>` 中为这两个制品添加 `<exclusions>`，并把选定的 provider 加为运行时依赖。
+
 ## 语言资源
 
 在 `src/main/resources/languages/` 创建 `messages.properties`（英文）和区域文件，例如 `messages_zh_CN.properties`：

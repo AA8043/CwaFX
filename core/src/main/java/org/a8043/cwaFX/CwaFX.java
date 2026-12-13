@@ -242,7 +242,7 @@ public class CwaFX {
     }
 
     private void dispatchEvent(Event event) {
-        log.debug("Notifying event: {}", event);
+        log.debug("Notifying event: {}", event.getClass().getName());
         boolean destroying = event instanceof DestroyEvent;
         List<Throwable> failures = new ArrayList<>();
         for (AnnotationCallback callback : callbacksFor(event.getClass())) {

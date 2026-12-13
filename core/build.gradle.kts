@@ -71,10 +71,11 @@ dependencies {
 
     api("io.github.typhon0:AnimateFX:1.3.0")
 
-    val log4jVersion = "2.26.1"
     api("org.slf4j:slf4j-api:2.0.18")
-    api("org.apache.logging.log4j:log4j-core:$log4jVersion")
-    api("org.apache.logging.log4j:log4j-slf4j2-impl:$log4jVersion")
+
+    val log4jVersion = "2.26.1"
+    runtimeOnly("org.apache.logging.log4j:log4j-core:$log4jVersion")
+    runtimeOnly("org.apache.logging.log4j:log4j-slf4j2-impl:$log4jVersion")
 
     val hutoolVersion = "5.8.40"
     api("cn.hutool:hutool-core:$hutoolVersion")

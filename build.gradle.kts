@@ -1,7 +1,4 @@
 import io.github.gradlenexus.publishplugin.AbstractNexusStagingRepositoryTask
-import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven
-import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
-import org.gradle.plugins.signing.Sign
 
 plugins {
     id("io.github.gradle-nexus.publish-plugin") version "2.0.0"

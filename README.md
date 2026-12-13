@@ -131,6 +131,9 @@ Windows 可执行：
 .\gradlew.bat build
 ```
 
+核心库通过 SLF4J 记录日志，默认使用
+Log4j2。宿主应用可自定义配置或更换后端。 [日志配置](docs/configuration-and-i18n.md#日志)
+
 ## 许可证
 
 本项目采用 [GNU GPL v3.0](LICENSE) 许可证。
