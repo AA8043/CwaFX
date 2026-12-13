@@ -14,7 +14,9 @@ public class PanelModel {
 
 框架预注册了 `CwaFX`、`AppContext`、`WindowCreator`、`EventPublisher`、`KeyMappings`、`FXApp` 和 `Tasks`。这些 Bean 可以直接注入。
 
-使用 `@Service` 标记某个接口的实现类。`@Service` 不创建实例，因此实现类仍需使用 `@Bean` 标记或手动注册。第二初始化阶段会将该实现类已注册的 Bean 汇总为接口列表 Bean；列表名称为 `接口简单名 + "Services"`。一个服务实现多个接口时，会加入每个接口对应的列表。未实现任何接口的 `@Service` 类会在启动时抛出 `IllegalStateException`。
+使用 `@Service` 标记接口实现类。实现类需要使用 `@Bean` 标记或手动注册。第二初始化阶段会按实际接口类型汇总已注册实例，生成只读列表。实现类加入它直接实现的每个接口的列表。未实现接口的 `@Service` 类会在启动时抛出 `IllegalStateException`。
+
+使用 `context.getServices(GreetingService.class)` 查询，或注入无显式名称的 `List<GreetingService>`。名称唯一时，仍可使用 `接口简单名 + "Services"` 查找或注入同一列表。多个接口的名称相同时，使用接口类型查询或注入。
 
 ```java
 @Bean
@@ -22,7 +24,7 @@ public class PanelModel {
 public class LocalGreetingService implements GreetingService {
 }
 
-@Autowired(name = "GreetingServiceServices")
+@Autowired
 private List<GreetingService> greetingServices;
 ```
 

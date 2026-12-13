@@ -77,6 +77,27 @@ class ServiceHandlerTest {
         assertTrue(exception.getMessage().contains(InvalidService.class.getName()));
     }
 
+    @Test
+    void isolatesInterfacesWithTheSameSimpleNameAndInjectsByType() {
+        CwaFX cwaFX = new CwaFX(ServiceHandlerTest.class, new String[0]);
+        AppContext context = cwaFX.getContext();
+        register(context, Primary.class, Secondary.class, CollisionConsumer.class);
+        Primary primary = new Primary();
+        Secondary secondary = new Secondary();
+        CollisionConsumer consumer = new CollisionConsumer();
+        context.addBean(new BeanKey(Primary.class, "primary"), primary);
+        context.addBean(new BeanKey(Secondary.class, "secondary"), secondary);
+        context.addBean(new BeanKey(CollisionConsumer.class, "consumer"), consumer);
+
+        cwaFX.notifyEvent(new InitEvent(1));
+
+        assertNull(context.findBeanExact(List.class, "ContractServices"));
+        assertEquals(List.of(primary), context.getServices(PrimaryTypes.Contract.class));
+        assertEquals(List.of(secondary), context.getServices(SecondaryTypes.Contract.class));
+        assertSame(context.getServices(PrimaryTypes.Contract.class), consumer.primary);
+        assertSame(context.getServices(SecondaryTypes.Contract.class), consumer.secondary);
+    }
+
     private static void register(AppContext context, Class<?>... classes) {
         Arrays.stream(classes).forEach(clazz -> context.getClasses().register(clazz,
             Arrays.stream(clazz.getAnnotations()).toList()));
@@ -89,6 +110,32 @@ class ServiceHandlerTest {
     }
 
     interface EmptyServiceContract {
+    }
+
+    interface PrimaryTypes {
+        interface Contract {
+        }
+    }
+
+    interface SecondaryTypes {
+        interface Contract {
+        }
+    }
+
+    @Service
+    static class Primary implements PrimaryTypes.Contract {
+    }
+
+    @Service
+    static class Secondary implements SecondaryTypes.Contract {
+    }
+
+    @Bean
+    static class CollisionConsumer {
+        @Autowired
+        private List<PrimaryTypes.Contract> primary;
+        @Autowired
+        private List<SecondaryTypes.Contract> secondary;
     }
 
     @Bean

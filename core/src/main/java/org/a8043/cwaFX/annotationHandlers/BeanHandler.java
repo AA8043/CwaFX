@@ -96,7 +96,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
             Autowired annotation = field.getAnnotation(Autowired.class);
             boolean explicitName = !annotation.name().isEmpty();
             String name = explicitName ? annotation.name() : field.getName();
-            Object dependency = context.findBeanExact(field.getType(), name);
+            Object dependency = findDependency(field, name, explicitName, context);
             if (dependency == null && !explicitName && !(field.getGenericType() instanceof ParameterizedType)) {
                 dependency = context.findBean(field.getType(), "");
             }
@@ -118,7 +118,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
         boolean explicitName = !annotation.name().isEmpty();
         String dependencyName = explicitName ? annotation.name() : field.getName();
         FieldAccessor accessor = new FieldAccessor(field, bean);
-        Object dependency = context.findBeanExact(field.getType(), dependencyName);
+        Object dependency = findDependency(field, dependencyName, explicitName, context);
         boolean allowTypeFallback = !explicitName && !(field.getGenericType() instanceof ParameterizedType);
         if (dependency == null && allowTypeFallback) {
             dependency = context.findBean(field.getType(), "");
@@ -131,11 +131,28 @@ public class BeanHandler implements AnnotationHandler<Bean> {
         context.injectDependency(accessor, dependency);
     }
 
+    private static Object findDependency(Field field, String name, boolean explicitName, AppContext context) {
+        List<?> services = explicitName ? null : findServices(field, context);
+        return services != null ? services : context.findBeanExact(field.getType(), name);
+    }
+
+    private static List<?> findServices(Field field, AppContext context) {
+        if (field.getType() == List.class && field.getGenericType() instanceof ParameterizedType list
+            && list.getActualTypeArguments()[0] instanceof Class<?> type && type.isInterface()) {
+            return ServiceHandler.findList(context, type);
+        }
+        return null;
+    }
+
     private static void injectPendingDependencies(NewBeanEvent newBean, AppContext context) {
         for (Map.Entry<FieldAccessor, AppContext.PendingDependency> entry : context.pendingInjections().entrySet()) {
             FieldAccessor accessor = entry.getKey();
             AppContext.PendingDependency pending = entry.getValue();
             Field field = accessor.getField();
+            if (ServiceHandler.isServiceListRegistration(newBean) && !pending.getExplicitName()) {
+                List<?> services = findServices(field, context);
+                if (services != null) context.injectDependency(accessor, services);
+            }
             if (!newBean.getKey().getClazz().equals(field.getType())) continue;
 
             boolean exactName = newBean.getKey().getName().equalsIgnoreCase(pending.getName());

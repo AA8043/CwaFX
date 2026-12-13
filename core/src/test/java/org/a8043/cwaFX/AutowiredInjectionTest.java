@@ -21,6 +21,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AutowiredInjectionTest {
     @Test
+    void rescanningTheSameFieldKeepsOnePendingInjectionForEachTarget() {
+        CwaFX app = new CwaFX(AutowiredInjectionTest.class, new String[0]);
+        AppContext context = app.getContext();
+        Object target = new Consumer();
+        FieldAccessor first = new FieldAccessor(Consumer.class.getDeclaredFields()[0], target);
+        FieldAccessor rescanned = new FieldAccessor(Consumer.class.getDeclaredFields()[0], target);
+        FieldAccessor otherTarget = new FieldAccessor(Consumer.class.getDeclaredFields()[0], new Consumer());
+        context.recordInjectionFailure(first, "service", false, true);
+        context.recordInjectionFailure(rescanned, "service", false, true);
+        context.recordInjectionFailure(otherTarget, "service", false, true);
+
+        assertEquals(2, context.pendingInjections().size());
+        context.clearInjectionFailure(new FieldAccessor(Consumer.class.getDeclaredFields()[0], target));
+        assertEquals(java.util.Set.of(otherTarget), context.pendingInjections().keySet());
+    }
+
+    @Test
     void injectsSingleExistingBeanByTypeWhenNameIsOmitted() {
         CwaFX cwaFX = new CwaFX(Consumer.class, new String[0]);
         AppContext context = cwaFX.getContext();

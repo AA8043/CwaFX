@@ -1,13 +1,17 @@
 package org.a8043.cwaFX;
 
 import javafx.application.Platform;
+import javafx.scene.Node;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
+import org.a8043.cwaFX.annotationHandlers.ServiceHandler;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
 import org.a8043.cwaFX.events.NewBeanEvent;
+import org.a8043.cwaFX.navigation.PageDefinition;
+import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.window.Window;
 
 import java.lang.reflect.Constructor;
@@ -52,10 +56,6 @@ public class AppContext {
     private Lifecycle shutdownLifecycle;
     @Getter(AccessLevel.NONE)
     private Set<Registration> deferredAtShutdown = Set.of();
-    /**
-     * Mutable window map available to framework integrations.
-     */
-    private final Map<String, Window> windows = new HashMap<>();
     private final Map<FieldAccessor, PendingDependency> injectionFailures = new LinkedHashMap<>();
     private final Set<Object> initializedBeans = Collections.newSetFromMap(new IdentityHashMap<>());
     /**
@@ -69,6 +69,7 @@ public class AppContext {
         volatile Object bean;
         Registration previous;
         boolean removed;
+        PageRegistry.Reservation page;
 
         Registration(BeanKey key) { this.key = key; }
     }
@@ -188,14 +189,21 @@ public class AppContext {
                 .filter(entry -> !entry.ready.isDone() && !transaction.changed.contains(entry)).toList());
         }
         for (Registration registration : transaction.changed.reversed()) {
-            if (registration.removed) continue;
+            if (registration.removed) {
+                if (registration.page != null) registration.page.discard();
+                continue;
+            }
             if (failure != null) {
                 registration.ready.completeExceptionally(failure);
-                if (registration.previous != null) registrations.put(registration.key, registration.previous);
+                restoreFailedRegistration(registration);
                 discardFailedBean(registration.bean);
             } else if (registration.ready.isCompletedExceptionally()) {
-                if (registration.previous != null) registrations.put(registration.key, registration.previous);
+                restoreFailedRegistration(registration);
             } else if (!deferred(registration)) {
+                if (registration.page != null) {
+                    if (registrations.get(registration.key) == registration) registration.page.commit();
+                    else registration.page.discard();
+                }
                 registration.ready.complete(registration.bean);
                 for (Registration replaced = registration.previous;
                      replaced != null && !replaced.ready.isDone(); replaced = replaced.previous) {
@@ -206,6 +214,13 @@ public class AppContext {
         }
         activeLifecycle = null;
         transaction.finished.complete(null);
+    }
+
+    private void restoreFailedRegistration(Registration registration) {
+        if (registration.page != null) registration.page.discard();
+        if (registrations.get(registration.key) != registration) return;
+        if (registration.previous != null) registrations.put(registration.key, registration.previous);
+        else if (registration.page != null) registrations.remove(registration.key);
     }
 
     /**
@@ -550,6 +565,56 @@ public class AppContext {
             .toList();
     }
 
+    /** Returns a read-only snapshot of windows by their registered bean names. */
+    public Map<String, Window> getWindows() {
+        Map<String, Window> result = new LinkedHashMap<>();
+        for (Registration registration : snapshot()) {
+            if (registration.key.getClazz() == Window.class && !registration.ready.isCompletedExceptionally()) {
+                result.put(registration.key.getName(), (Window) read(registration));
+            }
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    /** Returns the read-only startup service list for the specified interface, or an empty list. */
+    @SuppressWarnings("unchecked")
+    public <T> List<T> getServices(Class<T> serviceInterface) {
+        Objects.requireNonNull(serviceInterface, "Service interface must not be null.");
+        List<?> services = ServiceHandler.findList(this, serviceInterface);
+        return services == null ? List.of() : (List<T>) services;
+    }
+
+    /** Registers an FXML page factory together with its template node. */
+    public void registerFxmlPage(PageRegistry registry, String name, Node node, Supplier<PageDefinition> factory) {
+        Objects.requireNonNull(node, "Page template node must not be null.");
+        BeanKey key = new BeanKey(Node.class, name);
+        lifecycle(() -> {
+            Registration registration;
+            synchronized (lifecycleMonitor) {
+                checkCancellation();
+                Lifecycle transaction = activeLifecycle;
+                PageRegistry.Reservation page = registry.reserveFactory(name, factory,
+                    () -> CURRENT.get() == transaction && transaction.cancellation == null);
+                registration = reserve(key);
+                registration.bean = node;
+                registration.page = page;
+                transaction.undoOnShutdown.add(page::discard);
+            }
+            try {
+                cwaFX.notifyEvent(new NewBeanEvent(key, node));
+            } catch (RuntimeException | Error failure) {
+                synchronized (lifecycleMonitor) {
+                    checkCancellation();
+                    failRegistration(registration, failure);
+                    restoreFailedRegistration(registration);
+                    registration.removed = true;
+                }
+                throw failure;
+            }
+            return null;
+        });
+    }
+
     /**
      * Registers an instance through the container lifecycle, notifying annotation handlers and listeners.
      * A successful replacement becomes visible after callbacks finish; a failed replacement retains the old entry.
@@ -644,6 +709,7 @@ public class AppContext {
             registration.previous = registrations.put(key, registration);
             activeLifecycle.changed.add(registration);
             activeLifecycle.undoOnShutdown.add(() -> {
+                if (registrations.get(key) != registration) return;
                 if (registration.previous == null) registrations.remove(key);
                 else registrations.put(key, registration.previous);
             });

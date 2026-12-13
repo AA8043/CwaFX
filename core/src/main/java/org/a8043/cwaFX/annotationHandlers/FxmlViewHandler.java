@@ -3,9 +3,7 @@ package org.a8043.cwaFX.annotationHandlers;
 import cn.hutool.core.io.resource.ResourceUtil;
 import com.google.auto.service.AutoService;
 import javafx.fxml.FXMLLoader;
-import javafx.scene.Node;
 import org.a8043.cwaFX.AppContext;
-import org.a8043.cwaFX.BeanKey;
 import org.a8043.cwaFX.I18n;
 import org.a8043.cwaFX.annotations.view.FxmlView;
 import org.a8043.cwaFX.events.Event;
@@ -32,7 +30,7 @@ public class FxmlViewHandler implements AnnotationHandler<FxmlView> {
         Object templateController = beanEvent.getObject();
         PageDefinition template = context.runOnFxThread(() -> loadPage(name, url, templateController));
 
-        registry.registerFactory(name, () -> context.runOnFxThread(() -> {
+        context.registerFxmlPage(registry, name, template.getNode(), () -> context.runOnFxThread(() -> {
             Object controller = context.createPageBean(clazz);
             try {
                 BeanHandler.preparePageBean(clazz, controller, context);
@@ -44,7 +42,6 @@ public class FxmlViewHandler implements AnnotationHandler<FxmlView> {
                 throw failure;
             }
         }));
-        context.addBean(new BeanKey(Node.class, name), template.getNode());
     }
 
     private static PageDefinition loadPage(String name, URL url, Object controller) {

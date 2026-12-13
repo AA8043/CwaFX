@@ -158,7 +158,8 @@ class WindowLifecycleTest {
             AtomicInteger noticeCloses = new AtomicInteger();
             notice.setOnClose(noticeCloses::incrementAndGet);
             fixture.app.getContext().markBeanInitialized(window);
-            fixture.app.getContext().getWindows().put("main", window);
+            assertSame(window, fixture.app.getContext().getWindows().get("main"));
+            assertThrows(UnsupportedOperationException.class, fixture.app.getContext().getWindows()::clear);
             assertThrows(IllegalStateException.class, window::dispose);
             window.dispose();
             assertEquals(1, pages.get());

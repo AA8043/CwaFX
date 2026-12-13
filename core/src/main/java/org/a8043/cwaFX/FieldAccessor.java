@@ -8,7 +8,7 @@ import java.lang.reflect.Field;
 
 /**
  * Pairs a reflective field with its target instance for deferred injection.
- * Equality compares both objects by identity, including the {@link Field} object.
+ * Equality compares the field declaration and the target instance's identity.
  */
 @Value
 @Getter
@@ -41,11 +41,11 @@ public class FieldAccessor {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof FieldAccessor accessor && field == accessor.field && object == accessor.object;
+        return other instanceof FieldAccessor accessor && field.equals(accessor.field) && object == accessor.object;
     }
 
     @Override
     public int hashCode() {
-        return 31 * System.identityHashCode(field) + System.identityHashCode(object);
+        return 31 * field.hashCode() + System.identityHashCode(object);
     }
 }

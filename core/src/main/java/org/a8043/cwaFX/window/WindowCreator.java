@@ -185,7 +185,6 @@ public class WindowCreator {
 
     void removeWindow(Window window) {
         windows.remove(window);
-        context.getWindows().entrySet().removeIf(entry -> entry.getValue() == window);
         context.removeBean(new BeanKey(Window.class, window.getName()), window);
     }
 
