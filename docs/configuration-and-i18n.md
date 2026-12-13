@@ -15,6 +15,42 @@
 `defaultLanguage` 传给 `Locale.forLanguageTag`，必须使用 BCP 47 标签，如 `zh-CN`、`en-US`。
 不要填写 `zh_CN`；下划线格式用于资源文件名，不用于这个配置字段。
 
+## 启动进度
+
+在 `app.json` 中设置 `startup-progress-report.enabled` 为 `true` 后，CwaFX 会直接向 STDOUT 输出启动进度。默认关闭。
+
+```json
+{
+  "startup-progress-report": {
+    "enabled": true,
+    "weights": {
+      "bean-initialization": 60
+    },
+    "bean-weights": {
+      "com.example.Session": 3
+    }
+  }
+}
+```
+
+每条进度记录占一行，例如 `[STARTUP-PROGRESS]0.52,Loading session`。进度使用小数点，最多保留六位小数，从 `0` 开始并单调递增或持平。
+操作文本中的换行会替换为空格。启动步骤和排队的用户事件全部处理成功后才输出 `[STARTUP-PROGRESS]1,Startup complete`。
+
+| `weights` 中的键 | 默认权重 | 启动步骤 |
+|---|---:|---|
+| `javafx` | 10 | 启动 JavaFX |
+| `class-scan` | 10 | 扫描类 |
+| `bean-creation` | 10 | 注册和创建单例 Bean |
+| `dependency-injection` | 15 | 注入依赖和加载设置 |
+| `bean-initialization` | 50 | 调用 Bean 初始化回调 |
+| `finalization` | 5 | 派发最后一轮初始化事件和排队的用户事件 |
+
+`bean-weights` 按 `Class.getName()` 指定权重，嵌套类名称包含 `$`。进入 Bean 初始化阶段时，对已注册、尚未初始化且声明了
+`@Initialize` 的单例实例分配权重，每个默认值为 `1`。该实例的所有回调成功后，其权重才计入进度。这个阶段的剩余权重在阶段完成时计入。
+
+两组权重分别按各自的总权重归一化。权重接受非负 JSON 数字。缺失或无效的值使用默认值，未知键会被忽略。
+一组参与计算的权重全部为零时，该组恢复默认权重。
+
 ## 日志
 
 CwaFX 默认在运行时提供 Log4j2。随库提供的 `log4j2.xml` 以 `DEBUG` 级别写入控制台和用户目录中的 `.simpleCode/logs/yyyy-MM-dd.log`。

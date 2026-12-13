@@ -5,6 +5,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.a8043.cwaFX.AppContext;
 import org.a8043.cwaFX.FieldAccessor;
+import org.a8043.cwaFX.StartupProgress;
 import org.a8043.cwaFX.Util;
 import org.a8043.cwaFX.annotations.bean.*;
 import org.a8043.cwaFX.events.*;
@@ -13,15 +14,14 @@ import org.a8043.cwaFX.userEvent.UserEventWrapper;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 @Slf4j
 @AutoService(AnnotationHandler.class)
 public class BeanHandler implements AnnotationHandler<Bean> {
+    private static final StartupProgress NO_STARTUP_PROGRESS = operation -> {
+    };
+
     private record EventMethods(Map<Class<?>, List<Method>> userEvents, Map<String, List<Method>> hotkeys) {
     }
 
@@ -106,7 +106,25 @@ public class BeanHandler implements AnnotationHandler<Bean> {
             }
             new FieldAccessor(field, bean).set(dependency);
         }
-        Util.getMethods(clazz, Initialize.class).forEach(method -> Util.invokeMethod(method, bean));
+        Util.getMethods(clazz, Initialize.class).forEach(method -> invokeInitializer(method, bean, null));
+    }
+
+    /**
+     * Invokes a container or page initializer with its supported lifecycle arguments.
+     */
+    public static void invokeInitializer(Method method, Object bean, StartupProgress progress) {
+        if (method.getParameterCount() == 0) {
+            Util.invokeMethod(method, bean);
+            return;
+        }
+        Bean annotation = method.getDeclaringClass().getAnnotation(Bean.class);
+        if (annotation != null && annotation.single() && method.getParameterCount() == 1
+            && method.getParameterTypes()[0] == StartupProgress.class) {
+            Util.invokeMethod(method, bean, progress == null ? NO_STARTUP_PROGRESS : progress);
+            return;
+        }
+        throw new IllegalStateException("Invalid @Initialize signature: " + method
+                                        + " must accept no parameters or a single StartupProgress parameter on a singleton @Bean");
     }
 
     public static void destroyPageBean(Class<?> clazz, Object bean) {

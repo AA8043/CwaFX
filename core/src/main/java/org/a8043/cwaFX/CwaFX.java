@@ -10,6 +10,7 @@ import javafx.application.Platform;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.a8043.cwaFX.StartupProgressReporter.Stage;
 import org.a8043.cwaFX.annotationHandlers.AnnotationHandler;
 import org.a8043.cwaFX.commands.CommandRegistry;
 import org.a8043.cwaFX.events.DestroyEvent;
@@ -23,6 +24,7 @@ import org.a8043.cwaFX.userEvent.UserEventWrapper;
 import org.a8043.cwaFX.window.WindowCreator;
 
 import java.io.File;
+import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -79,6 +81,8 @@ public class CwaFX {
     @Getter
     private final AppConfig config = new AppConfig();
     @Getter(AccessLevel.PACKAGE)
+    private volatile StartupProgressReporter startupProgress;
+    @Getter(AccessLevel.PACKAGE)
     private final CountDownLatch fxLoadLatch = new CountDownLatch(1);
     private final AtomicReference<Throwable> fxLoadFailure = new AtomicReference<>();
     private final CompletableFuture<Void> fxStopping = new CompletableFuture<>();
@@ -125,20 +129,24 @@ public class CwaFX {
             closeUserEvents();
             context.failInitialization(failure);
             throw failure;
+        } finally {
+            startupProgress = null;
         }
     }
 
     private void startApplication() {
         log.info("Starting application with class: {}", clazz.getName());
 
-        try {
-            BeanUtil.fillBeanWithMap(new JSONObject(IoUtil.readUtf8(clazz.getResource("/app.json").openStream())),
-                config, true);
+        try (InputStream input = clazz.getResourceAsStream("/app.json")) {
+            JSONObject json = new JSONObject(IoUtil.readUtf8(Objects.requireNonNull(input, "Missing /app.json")));
+            BeanUtil.fillBeanWithMap(json, config, true);
+            startupProgress = StartupProgressReporter.fromAppConfig(json);
         } catch (Exception e) {
             log.error("Error reading app.json configuration file.", e);
             throw new IllegalStateException("Unable to read app.json configuration", e);
         }
 
+        reportStage(Stage.JAVAFX);
         context.addBean(new BeanKey(CwaFX.class, "CwaFX"), this);
         context.addBean(new BeanKey(AppContext.class, "AppContext"), context);
         context.addBean(new BeanKey(WindowCreator.class, "WindowCreator"), new WindowCreator(context));
@@ -176,29 +184,40 @@ public class CwaFX {
             context.addBean(new BeanKey(Tasks.class, "Tasks"), tasks);
             context.addBean(new BeanKey(CommandRegistry.class, "CommandRegistry"), new CommandRegistry(this, tasks));
 
+            reportStage(Stage.CLASS_SCAN);
             log.info("Scanning classes...");
             ClassUtil.scanPackage(clazz.getPackageName()).forEach(c ->
                 context.getClasses().register(c, Arrays.asList(c.getAnnotations())));
 
+            reportStage(Stage.BEAN_CREATION);
             log.info("Initializing for the first time...");
             notifyEvent(new InitEvent(0));
 
+            reportStage(Stage.DEPENDENCY_INJECTION);
             log.info("Initializing for the second time...");
             notifyEvent(new InitEvent(1));
 
+            reportStage(Stage.BEAN_INITIALIZATION);
+            if (startupProgress != null) startupProgress.scheduleBeans(context.pendingStartupSingletons());
             log.info("Initializing for the third time...");
             notifyEvent(new InitEvent(2));
 
+            reportStage(Stage.FINALIZATION);
             log.info("Initializing beans...");
             notifyEvent(new InitEvent(3));
 
             dispatchPendingUserEvents();
 
             log.info("Done starting application.");
+            if (startupProgress != null) startupProgress.complete();
         } catch (RuntimeException | Error failure) {
             Platform.exit();
             throw failure;
         }
+    }
+
+    private void reportStage(Stage stage) {
+        if (startupProgress != null) startupProgress.startStage(stage);
     }
 
     private void launchFx() {

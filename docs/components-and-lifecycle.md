@@ -56,7 +56,7 @@ Bean 注册后再次尝试注入。
 
 ## 初始化和销毁
 
-- `@Initialize`：依赖注入完成后调用一次，方法必须无参数。
+- `@Initialize` 在依赖注入完成后调用一次。方法可以无参，单例 Bean 的方法也可以接收一个 `StartupProgress` 参数。
 - `@PreDestroy`：JavaFX 应用停止时调用一次，方法必须无参数。
 - `@OnFXThread`：可附加在框架调用的方法上；若当前不在 JavaFX 线程，框架会切换到 JavaFX Application Thread。
 
@@ -70,7 +70,8 @@ Bean 注册后再次尝试注入。
 @Bean
 public class Session {
     @Initialize
-    private void load() {
+    private void load(StartupProgress progress) {
+        progress.setOperation("Loading session");
     }
 
     @PreDestroy
@@ -78,6 +79,9 @@ public class Session {
     }
 }
 ```
+
+启用启动进度报告后，`setOperation` 会用当前进度立即输出一行。
+报告关闭时、框架创建独立 FXML 页面控制器时，以及对应回调返回后，调用 `setOperation` 不会产生输出。
 
 方法查找基于当前类声明的方法，建议不要依赖继承的注解方法。
 

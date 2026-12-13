@@ -6,6 +6,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
+import org.a8043.cwaFX.annotationHandlers.BeanHandler;
 import org.a8043.cwaFX.annotationHandlers.ServiceHandler;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
@@ -16,6 +17,7 @@ import org.a8043.cwaFX.window.Window;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -75,12 +77,17 @@ public class AppContext {
     }
 
     private static final class Lifecycle {
+        final boolean startedOnBootstrapThread;
         final CompletableFuture<Void> finished = new CompletableFuture<>();
         final List<Registration> changed = new ArrayList<>();
         final List<Registration> removed = new ArrayList<>();
         final List<Runnable> undoOnShutdown = new ArrayList<>();
         boolean initializationFinished;
         volatile IllegalStateException cancellation;
+
+        Lifecycle(boolean startedOnBootstrapThread) {
+            this.startedOnBootstrapThread = startedOnBootstrapThread;
+        }
     }
 
     /**
@@ -150,7 +157,7 @@ public class AppContext {
                 checkCancellation();
                 if (shutdownLifecycle != null) throw stopping();
                 if (activeLifecycle == null) {
-                    transaction = new Lifecycle();
+                    transaction = new Lifecycle(Thread.currentThread() == bootstrapThread);
                     activeLifecycle = transaction;
                     break;
                 }
@@ -230,7 +237,7 @@ public class AppContext {
         if (!Platform.isFxApplicationThread()) {
             throw new IllegalStateException("Application shutdown requires the JavaFX application thread.");
         }
-        Lifecycle cleanup = new Lifecycle();
+        Lifecycle cleanup = new Lifecycle(false);
         synchronized (lifecycleMonitor) {
             if (shutdownLifecycle != null) return;
             shutdownLifecycle = cleanup;
@@ -804,6 +811,19 @@ public class AppContext {
         }
     }
 
+    List<Object> pendingStartupSingletons() {
+        return snapshot().stream()
+            .filter(entry -> entry.bean != null && !entry.ready.isCompletedExceptionally())
+            .map(entry -> entry.bean)
+            .filter(bean -> {
+                Class<?> type = bean.getClass();
+                Bean annotation = classes.getAnnotation(type, Bean.class);
+                return annotation != null && annotation.single() && needsInitialization(bean)
+                       && !classes.getMethods(type, Initialize.class).isEmpty();
+            })
+            .toList();
+    }
+
     /**
      * Runs directly declared {@link Initialize} callbacks at most once per instance
      * within a serialized framework lifecycle. Marks the instance before invoking callbacks.
@@ -814,8 +834,16 @@ public class AppContext {
     public void initializeBean(Object bean) {
         lifecycle(() -> {
             if (markBeanInitialized(bean)) {
-                classes.getMethods(bean.getClass(), Initialize.class)
-                    .forEach(method -> Util.invokeMethod(method, bean));
+                Class<?> type = bean.getClass();
+                List<Method> methods = classes.getMethods(type, Initialize.class);
+                Bean annotation = type.getAnnotation(Bean.class);
+                StartupProgressReporter progress = CURRENT.get().startedOnBootstrapThread
+                    ? cwaFX.getStartupProgress() : null;
+                if (progress != null && annotation != null && annotation.single() && !methods.isEmpty()) {
+                    progress.initializeBean(bean, methods);
+                } else {
+                    methods.forEach(method -> BeanHandler.invokeInitializer(method, bean, null));
+                }
             }
             return null;
         });
