@@ -195,7 +195,7 @@ window.replace("editPage", 1001L);
 需要将后台操作同时提供给菜单、快捷键和搜索入口时，可使用[命令注册表与命令面板](commands.md)。
 声明为后台执行的命令会为每次调用创建新 Task，使用这里的任务池和活动任务列表。
 
-使用 JavaFX `Task`，通过 `Tasks` 执行。线程池大小由 `taskThreadPoolSize` 控制：
+通过 `Tasks` 执行 JavaFX `Task`。`taskThreadPoolSize` 控制工作线程数，`taskQueueCapacity` 控制等待队列容量，默认允许 256 个排队任务。
 
 ```java
 
@@ -213,13 +213,13 @@ Task<String> task = new Task<>() {
 tasks.executeTask(task);
 ```
 
-`executeTask` 可在 FX 线程或后台线程调用，需要 JavaFX 已启动。从后台调用时，方法会同步等待任务加入 FX 线程上的列表，
-再提交到线程池；它不会等待任务执行完成。`Task.call()` 在线程池中执行，UI 更新应通过 `updateTitle`、`updateProgress`
+`executeTask` 可在 FX 线程或后台线程调用，需要 JavaFX 已启动。从后台调用时，方法会同步等待 FX 线程提交并跟踪任务。
+`Task.call()` 在线程池中执行，UI 更新应通过 `updateTitle`、`updateProgress`
 或 FX 线程回调进行。同一个 `Task` 只提交一次。
 
 任务成功、失败或取消后会在 FX 线程从 `tasks` 列表移除。已有的 `setOnSucceeded`、`setOnFailed`、`setOnCancelled`
-处理方法会保留；任务执行失败由 `Task` 的失败状态、`getException()` 和失败事件报告，并由任务服务记录日志，
-不会从先前已返回的 `executeTask` 抛出。服务已关闭或线程池拒绝提交时，`executeTask` 抛出 `RejectedExecutionException`；
+处理方法会保留。任务执行失败由 `Task` 的失败状态、`getException()` 和失败事件报告，并由任务服务记录日志。
+服务已关闭或容量已满时，`executeTask` 抛出 `RejectedExecutionException`。被拒绝的任务可以稍后重试。取消排队任务会在 FX 线程处理取消事件时释放容量。
 JavaFX 不可用或调用线程等待 FX 时被中断，也会向调用者抛出异常，中断标志保留。
 
 需要展示任务列表时，在 FX 线程调用 `tasks.createView()`，返回可直接放入布局的 `TasksView`。

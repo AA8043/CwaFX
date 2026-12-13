@@ -5,6 +5,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.concurrent.WorkerStateEvent;
+import javafx.event.EventHandler;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.a8043.cwaFX.CwaFX;
@@ -27,15 +28,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public class Tasks implements AutoCloseable {
     private final ThreadPoolExecutor executor;
+    private final CwaFX application;
+    private final long trackingCapacity;
     private final boolean cancelOnShutdown;
     private final AtomicBoolean closed = new AtomicBoolean();
     @Getter
     private final ObservableList<Task<?>> tasks = FXCollections.observableArrayList();
 
     public Tasks(CwaFX cwaFX) {
+        application = cwaFX;
         int threadCount = cwaFX.getConfig().getTaskThreadPoolSize();
+        int queueCapacity = cwaFX.getConfig().getTaskQueueCapacity();
+        if (queueCapacity <= 0) throw new IllegalArgumentException("taskQueueCapacity must be positive.");
+        trackingCapacity = (long) threadCount + queueCapacity;
         executor = new ThreadPoolExecutor(threadCount, threadCount,
-            60, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+            60, TimeUnit.SECONDS, new LinkedBlockingQueue<>(queueCapacity));
         cancelOnShutdown = cwaFX.getConfig().isCancelTasksOnShutdown();
         cwaFX.addOnEvent(event -> {
             if (event instanceof DestroyEvent) close();
@@ -43,7 +50,7 @@ public class Tasks implements AutoCloseable {
     }
 
     /**
-     * Tracks a task on the FX thread, then submits it to the background thread pool.
+     * Submits a task to the bounded pool and tracks accepted tasks on the FX thread.
      * May be called on the FX thread or a background thread while JavaFX is running.
      * Background callers wait for tracking to complete, but not for task execution.
      * Submit each task only once. Existing success, failure and cancellation handlers
@@ -59,34 +66,56 @@ public class Tasks implements AutoCloseable {
      */
     public void executeTask(Task<?> task) {
         if (closed.get()) throw new RejectedExecutionException("The task manager is closed.");
-        task.addEventHandler(WorkerStateEvent.WORKER_STATE_CANCELLED, _ -> removeTask(task));
-        task.addEventHandler(WorkerStateEvent.WORKER_STATE_FAILED, _ -> {
-            log.error("Task failed: {}", task.getTitle(), task.getException());
-            removeTask(task);
+        CwaPlatform.runOnFxThread(() -> {
+            submit(task);
+            return null;
         });
-        task.addEventHandler(WorkerStateEvent.WORKER_STATE_SUCCEEDED, _ -> removeTask(task));
-        boolean tracked = CwaPlatform.runOnFxThread(() -> {
-            if (closed.get()) return false;
-            tasks.add(task);
-            return true;
-        });
-        if (!tracked) throw new RejectedExecutionException("The task manager is closed.");
+    }
+
+    private void submit(Task<?> task) {
+        if (closed.get()) throw new RejectedExecutionException("The task manager is closed.");
+        if (tasks.size() >= trackingCapacity) throw new RejectedExecutionException("The task queue is full.");
+        if (task.isDone() || tasks.contains(task)) {
+            throw new IllegalArgumentException("Submit each task only once.");
+        }
+        TaskCompletion completion = new TaskCompletion(task);
+        completion.addHandlers();
         try {
             executor.execute(task);
         } catch (RejectedExecutionException exception) {
-            removeTask(task);
+            completion.removeHandlers();
             throw exception;
         }
+        tasks.add(task);
     }
 
-    private void removeTask(Task<?> task) {
-        if (Platform.isFxApplicationThread()) {
+    private final class TaskCompletion implements EventHandler<WorkerStateEvent> {
+        private final Task<?> task;
+
+        TaskCompletion(Task<?> task) {
+            this.task = task;
+        }
+
+        void addHandlers() {
+            task.addEventHandler(WorkerStateEvent.WORKER_STATE_CANCELLED, this);
+            task.addEventHandler(WorkerStateEvent.WORKER_STATE_FAILED, this);
+            task.addEventHandler(WorkerStateEvent.WORKER_STATE_SUCCEEDED, this);
+        }
+
+        void removeHandlers() {
+            task.removeEventHandler(WorkerStateEvent.WORKER_STATE_CANCELLED, this);
+            task.removeEventHandler(WorkerStateEvent.WORKER_STATE_FAILED, this);
+            task.removeEventHandler(WorkerStateEvent.WORKER_STATE_SUCCEEDED, this);
+        }
+
+        @Override
+        public void handle(WorkerStateEvent event) {
+            removeHandlers();
+            if (event.getEventType() == WorkerStateEvent.WORKER_STATE_CANCELLED) executor.remove(task);
             tasks.remove(task);
-        } else if (!closed.get()) {
-            CwaPlatform.runOnFxThread(() -> {
-                tasks.remove(task);
-                return null;
-            });
+            if (event.getEventType() == WorkerStateEvent.WORKER_STATE_FAILED) {
+                log.error("Background task failed", task.getException());
+            }
         }
     }
 
@@ -109,17 +138,15 @@ public class Tasks implements AutoCloseable {
         try {
             if (Platform.isFxApplicationThread()) {
                 clearTasks.run();
-            } else if (CwaFX.getInstance() != null) {
+            } else {
                 try {
-                    CwaPlatform.runOnFxThread(() -> {
+                    application.getContext().runOnFxThread(() -> {
                         clearTasks.run();
                         return null;
                     });
                 } catch (IllegalStateException ignored) {
                     tasks.clear();
                 }
-            } else {
-                tasks.clear();
             }
         } finally {
             // Mark tasks cancelled before interrupting the pool, so interruption is not

@@ -8,6 +8,7 @@
 |----------------------|--------|--------------|-------------------------------------|
 | `defaultLanguage`    | 字符串 | JVM 默认语言 | 启动时使用的 `Locale`，例如 `zh-CN` |
 | `taskThreadPoolSize` | 整数   | `2`          | `Tasks` 固定线程池大小              |
+| `taskQueueCapacity`  | 正整数 | `256`        | 后台任务等待队列的容量 |
 | `settingsBaseDir`    | 路径   | `.`          | 设置文件的基础目录，支持 `~`        |
 | `cancelTasksOnShutdown` | 布尔值 | `true` | 关闭任务服务时中断线程池并取消跟踪中的任务；`false` 时让已提交任务继续执行 |
 

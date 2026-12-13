@@ -6,6 +6,7 @@ import lombok.Getter;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -100,10 +101,11 @@ public class CwaPlatform {
             throw new IllegalStateException("The JavaFX application is not running.");
         }
         CompletableFuture<R> result = new CompletableFuture<>();
+        AtomicBoolean queued = new AtomicBoolean(true);
         Supplier<R> invocation = AppContext.carryLifecycle(task);
         try {
             Platform.runLater(() -> {
-                if (activeApp != null && activeApp.getFxStopping().isDone()) return;
+                if ((activeApp != null && activeApp.getFxStopping().isDone()) || !queued.compareAndSet(true, false)) return;
                 try {
                     result.complete(invocation.get());
                 } catch (Throwable throwable) {
@@ -119,6 +121,7 @@ public class CwaPlatform {
             if (!result.isDone()) throw new IllegalStateException("JavaFX is stopping before the queued task ran.");
             return result.get();
         } catch (InterruptedException exception) {
+            queued.set(false);
             Thread.currentThread().interrupt();
             throw new RuntimeException("Interrupted while waiting for the JavaFX application thread", exception);
         } catch (ExecutionException exception) {

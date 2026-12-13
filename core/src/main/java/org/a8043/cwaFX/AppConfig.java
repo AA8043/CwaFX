@@ -23,6 +23,10 @@ public class AppConfig {
      */
     private int taskThreadPoolSize = 2;
     /**
+     * Number of background tasks that can wait for a worker. Defaults to 256 and must be positive.
+     */
+    private int taskQueueCapacity = 256;
+    /**
      * Base directory for settings, key mappings and window placement; defaults to {@code .}.
      */
     private File settingsBaseDir = new File(".");
