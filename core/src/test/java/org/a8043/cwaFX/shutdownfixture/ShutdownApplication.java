@@ -1,8 +1,9 @@
 package org.a8043.cwaFX.shutdownfixture;
 
-import cn.hutool.json.JSONObject;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
+import javafx.scene.Node;
+import javafx.scene.layout.Pane;
 import org.a8043.cwaFX.AppContext;
 import org.a8043.cwaFX.BeanKey;
 import org.a8043.cwaFX.CwaFX;
@@ -11,6 +12,8 @@ import org.a8043.cwaFX.annotations.Settings;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.NewBeanEvent;
+import org.a8043.cwaFX.navigation.PageDefinition;
+import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.tasks.Tasks;
 import org.a8043.cwaFX.window.Window;
 import org.a8043.cwaFX.window.WindowCreator;
@@ -41,6 +44,8 @@ public final class ShutdownApplication {
         options.setValue("persisted before shutdown");
         WindowCreator windows = context.getBean(WindowCreator.class, "WindowCreator");
         Tasks tasks = context.getBean(Tasks.class, "Tasks");
+        PageRegistry pages = context.getBean(PageRegistry.class, "PageRegistry");
+        Node template = CwaPlatform.runOnFxThread(() -> new Pane());
         Window window = CwaPlatform.runOnFxThread(() -> {
             Window created = windows.create("main", "main", 400, 300);
             created.show();
@@ -81,6 +86,8 @@ public final class ShutdownApplication {
         });
         app.addOnEvent(event -> {
             if (event instanceof NewBeanEvent added && added.getKey().equals(key)) {
+                context.registerFxmlPage(pages, "provisionalPage", template,
+                    () -> new PageDefinition("provisionalPage", template, null));
                 callbackEntered.countDown();
                 await(releaseCallback);
                 context.addBean(new BeanKey(String.class, "late"), "late");
@@ -96,6 +103,7 @@ public final class ShutdownApplication {
         Thread.ofVirtual().start(replace);
         try {
             await(callbackEntered);
+            assertThrows(IllegalArgumentException.class, () -> pages.get("provisionalPage"));
             CountDownLatch waiting = new CountDownLatch(1);
             FutureTask<String> reader = new FutureTask<>(() -> {
                 waiting.countDown();
@@ -105,15 +113,16 @@ public final class ShutdownApplication {
             await(waiting);
             assertThrows(TimeoutException.class, () -> reader.get(200, TimeUnit.MILLISECONDS));
 
-            if (exitMode.equals("explicit")) CwaPlatform.exit();
-            else Platform.runLater(() -> window.getStage().hide());
+            if (exitMode.equals("write-failure")) Files.createDirectory(Path.of("options.json"));
+            if (exitMode.equals("last-window")) Platform.runLater(() -> window.getStage().hide());
+            else CwaPlatform.exit();
 
             destroyed.get(10, TimeUnit.SECONDS);
             await(taskInterrupted);
             assertInstanceOf(IllegalStateException.class, assertThrows(ExecutionException.class,
                 () -> reader.get(5, TimeUnit.SECONDS)).getCause());
-            assertEquals("persisted before shutdown", new JSONObject(Files.readString(Path.of("options.json"))).getStr("value"));
-            assertNotNull(new JSONObject(Files.readString(Path.of("windowStatus.json"))).getJSONObject("main"));
+            assertThrows(IllegalArgumentException.class, () -> pages.get("provisionalPage"));
+            assertNull(context.findBeanExact(Node.class, "provisionalPage"));
 
             releaseCallback.countDown();
             assertInstanceOf(IllegalStateException.class, assertThrows(ExecutionException.class,

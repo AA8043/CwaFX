@@ -43,6 +43,18 @@ class SettingsProcessorTest extends ProcessorTestSupport {
     }
 
     @Test
+    void rejectsPathsOutsideTheSettingsDirectory() throws Exception {
+        for (String path : new String[] {"../settings.json", "nested/../settings.json",
+            "/settings.json", "C:/settings.json", "C:settings.json", "\\\\server\\share\\settings.json"}) {
+            compile("""
+                import org.a8043.cwaFX.annotations.Settings;
+                @Settings("%s") class TestCase {}
+                """.formatted(path.replace("\\", "\\\\")), new SettingsProcessor())
+                .assertError("must name a file relative to settingsBaseDir");
+        }
+    }
+
+    @Test
     void rejectsNonConcreteTypes() throws Exception {
         for (String declaration : new String[] {
             "interface TestCase {}", "abstract class TestCase {}",

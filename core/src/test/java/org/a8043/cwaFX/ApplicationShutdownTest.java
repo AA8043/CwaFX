@@ -1,5 +1,6 @@
 package org.a8043.cwaFX;
 
+import cn.hutool.json.JSONObject;
 import org.a8043.cwaFX.shutdownfixture.ShutdownApplication;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -10,16 +11,18 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ApplicationShutdownTest {
     @ParameterizedTest
-    @ValueSource(strings = {"explicit", "last-window"})
+    @ValueSource(strings = {"explicit", "last-window", "write-failure"})
     void finishesShutdownWhileBackgroundLifecycleIsStillActive(String exitMode, @TempDir Path directory)
         throws Exception {
         Path log = directory.resolve("application.log");
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        Process application = new ProcessBuilder(java.toString(), "-cp", System.getProperty("cwafx.test.classpath"),
+        Process application = new ProcessBuilder(java.toString(), "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+            "-cp", System.getProperty("cwafx.test.classpath"),
             ShutdownApplication.class.getName(), exitMode)
             .directory(directory.toFile())
             .redirectErrorStream(true)
@@ -28,6 +31,15 @@ class ApplicationShutdownTest {
         try {
             assertTrue(application.waitFor(30, TimeUnit.SECONDS), () -> diagnostics(log));
             assertEquals(0, application.exitValue(), () -> diagnostics(log));
+            if (exitMode.equals("write-failure")) {
+                assertTrue(diagnostics(log).contains("Cannot use configuration path"), () -> diagnostics(log));
+            } else {
+                JSONObject options = new JSONObject(Files.readString(directory.resolve("options.json")));
+                assertEquals("persisted before shutdown", options.getStr("value"));
+            }
+            JSONObject windowStatus = new JSONObject(Files.readString(directory.resolve("windowStatus.json")));
+            assertNotNull(windowStatus.getJSONObject("main"));
+            assertTrue(Files.isRegularFile(directory.resolve("keyMappings.json")));
         } finally {
             if (application.isAlive()) {
                 application.destroyForcibly();

@@ -82,6 +82,8 @@ public class CwaFX {
     private final CountDownLatch fxLoadLatch = new CountDownLatch(1);
     private final AtomicReference<Throwable> fxLoadFailure = new AtomicReference<>();
     private final CompletableFuture<Void> fxStopping = new CompletableFuture<>();
+    private List<ConfigurationWrite> collectingWrites;
+    private volatile List<ConfigurationWrite> shutdownWrites = List.of();
     private final List<Consumer<Event>> onEventList = new CopyOnWriteArrayList<>();
     private final Map<Class<?>, List<AnnotationCallback>> eventCallbacks = new HashMap<>();
     private long indexedRevision = -1;
@@ -90,6 +92,12 @@ public class CwaFX {
     private final Set<String> corruptionEvents = new HashSet<>();
     private boolean startupEventsDispatched;
     private boolean userEventsClosed;
+
+    private record ConfigurationWrite(ConfigurationFile file, String json) {
+        void write() {
+            JsonFileStore.write(file.checkedFile(), json);
+        }
+    }
 
     private record AnnotationCallback(Class<?> clazz, Annotation annotation, AnnotationHandler<Annotation> handler) {
         void invoke(Event event, AppContext context) {
@@ -139,13 +147,8 @@ public class CwaFX {
         context.addBean(new BeanKey(KeyMappings.class, "KeyMappings"), new KeyMappings(this));
 
         log.info("Starting JavaFX application...");
-        Thread fxThread = new Thread(() -> {
-            try {
-                FXApp.launch(FXApp.class, context.getArgs());
-            } catch (Throwable throwable) {
-                signalFxLoadFailure(throwable);
-            }
-        }, "cwafx-javafx-launcher");
+        Thread fxThread = new Thread(this::launchFx, "cwafx-javafx-launcher");
+        fxThread.setDaemon(false);
         fxThread.start();
         try {
             if (!fxLoadLatch.await(30, TimeUnit.SECONDS)) {
@@ -196,6 +199,26 @@ public class CwaFX {
             Platform.exit();
             throw failure;
         }
+    }
+
+    private void launchFx() {
+        List<Throwable> failures = new ArrayList<>();
+        try {
+            FXApp.launch(FXApp.class, context.getArgs());
+        } catch (Throwable failure) {
+            if (isFxStartupPending()) signalFxLoadFailure(failure);
+            else if (getFxLoadFailure() == null) failures.add(failure);
+        } finally {
+            for (ConfigurationWrite write : shutdownWrites) {
+                try {
+                    write.write();
+                } catch (RuntimeException | Error failure) {
+                    failures.add(failure);
+                }
+            }
+            shutdownWrites = List.of();
+        }
+        if (!failures.isEmpty()) throw aggregateFailures(failures);
     }
 
     /**
@@ -313,8 +336,21 @@ public class CwaFX {
             closeUserEvents();
             CwaPlatform.markFxUnavailable();
             fxStopping.complete(null);
-            dispatchEvent(new DestroyEvent());
+            collectingWrites = new ArrayList<>();
+            try {
+                dispatchEvent(new DestroyEvent());
+            } finally {
+                shutdownWrites = List.copyOf(collectingWrites);
+                collectingWrites = null;
+            }
         });
+    }
+
+    /** Saves a captured JSON document, deferring disk I/O during JavaFX shutdown. */
+    public void saveConfiguration(ConfigurationFile file, String json) {
+        ConfigurationWrite write = new ConfigurationWrite(Objects.requireNonNull(file), Objects.requireNonNull(json));
+        if (Platform.isFxApplicationThread() && collectingWrites != null) collectingWrites.add(write);
+        else write.write();
     }
 
     /**

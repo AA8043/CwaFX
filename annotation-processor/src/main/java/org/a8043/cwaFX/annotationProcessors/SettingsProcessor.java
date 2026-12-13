@@ -1,6 +1,7 @@
 package org.a8043.cwaFX.annotationProcessors;
 
 import com.google.auto.service.AutoService;
+import org.a8043.cwaFX.ConfigurationFile;
 import org.a8043.cwaFX.annotations.Settings;
 import org.a8043.cwaFX.annotations.bean.Bean;
 
@@ -29,8 +30,15 @@ public class SettingsProcessor extends AbstractProcessor {
             if (bean != null && !bean.single()) {
                 error("@Settings class must not use @Bean(single = false)", type);
             }
-            if (type.getAnnotation(Settings.class).value().isBlank()) {
+            String path = type.getAnnotation(Settings.class).value();
+            if (path.isBlank()) {
                 error("@Settings file path must not be blank", type);
+            } else {
+                try {
+                    ConfigurationFile.relativePath(path);
+                } catch (IllegalArgumentException invalid) {
+                    error("@Settings file path must name a file relative to settingsBaseDir", type);
+                }
             }
         }
         return true;

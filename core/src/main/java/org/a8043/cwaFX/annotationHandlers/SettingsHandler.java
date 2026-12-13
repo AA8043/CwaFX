@@ -6,6 +6,7 @@ import cn.hutool.json.JSONObject;
 import com.google.auto.service.AutoService;
 import lombok.extern.slf4j.Slf4j;
 import org.a8043.cwaFX.AppContext;
+import org.a8043.cwaFX.ConfigurationFile;
 import org.a8043.cwaFX.JsonFileStore;
 import org.a8043.cwaFX.annotations.Settings;
 import org.a8043.cwaFX.annotations.bean.Autowired;
@@ -22,26 +23,31 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @AutoService(AnnotationHandler.class)
 public class SettingsHandler implements AnnotationHandler<Settings> {
     @Override
     public void onEvent(Class<?> clazz, Settings annotation, Event event, AppContext context) {
-        File settingsBaseDir = context.getCwaFX().getConfig().getSettingsBaseDir();
-        File file = new File(settingsBaseDir, annotation.value());
         if (event instanceof InitEvent e && e.getSequence() == 1) {
+            ConfigurationFile configuration = configurationFile(context, annotation);
+            File file = configuration.checkedFile();
             Object bean = context.getBean(clazz, "");
             JSONObject json = JsonFileStore.readIfValid(file, context.getCwaFX(), clazz);
             if (json != null) {
-                applySettings(json, bean, file, clazz, context);
+                applySettings(json, bean, configuration, clazz, context);
             }
         } else if (event instanceof DestroyEvent && context.canSaveSettings()) {
             Object bean = context.findBean(clazz, "");
             if (bean == null) return;
             JSONObject json = serializeSettings(bean, clazz, context);
-            JsonFileStore.write(file, json.toString());
+            context.getCwaFX().saveConfiguration(configurationFile(context, annotation), json.toString());
         }
+    }
+
+    private static ConfigurationFile configurationFile(AppContext context, Settings annotation) {
+        return new ConfigurationFile(context.getCwaFX().getConfig().getSettingsBaseDir(), annotation.value());
     }
 
     private static JSONObject serializeSettings(Object bean, Class<?> clazz, AppContext context) {
@@ -83,7 +89,8 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
         return new JSONObject(bean);
     }
 
-    private static void applySettings(JSONObject json, Object bean, File file, Class<?> clazz, AppContext context) {
+    private static void applySettings(JSONObject json, Object bean, ConfigurationFile configuration,
+                                      Class<?> clazz, AppContext context) {
         List<Method> deserializers = context.getClasses().getMethods(clazz, Deserializer.class);
         if (deserializers.size() > 1) {
             throw new IllegalStateException("Multiple @Deserializer methods found in " + clazz);
@@ -102,8 +109,8 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
             if (failure instanceof Error error) {
                 throw error;
             }
-            JsonFileStore.reportCorruption(file, context.getCwaFX(), clazz, failure);
-            log.warn("Ignoring invalid settings in {}", file, failure);
+            JsonFileStore.reportCorruption(configuration.checkedFile(), context.getCwaFX(), clazz, failure);
+            log.warn("Ignoring invalid settings for {}", clazz.getName(), failure);
             return;
         } catch (IllegalAccessException exception) {
             throw new IllegalStateException("Unable to invoke @Deserializer method " + deserializer, exception);
@@ -185,5 +192,10 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
     @Override
     public Class<Settings> getType() {
         return Settings.class;
+    }
+
+    @Override
+    public Set<Class<? extends Event>> getEventTypes() {
+        return Set.of(InitEvent.class, DestroyEvent.class);
     }
 }

@@ -7,10 +7,10 @@ import javafx.collections.ObservableList;
 import javafx.scene.Node;
 import javafx.scene.input.*;
 import org.a8043.cwaFX.CwaFX;
+import org.a8043.cwaFX.ConfigurationFile;
 import org.a8043.cwaFX.JsonFileStore;
 import org.a8043.cwaFX.events.DestroyEvent;
 
-import java.io.File;
 import java.util.*;
 
 /**
@@ -19,25 +19,26 @@ import java.util.*;
  * User overrides are saved on application destruction. Defaults are always supplied by registration.
  */
 public class KeyMappings {
-    private final File file;
     private final Map<String, KeyMapping> mappings = new LinkedHashMap<>();
     private final ObservableList<KeyMapping> observable = FXCollections.observableArrayList();
     private final ObservableList<KeyMapping> readOnly = FXCollections.unmodifiableObservableList(observable);
     private final JSONObject json;
 
     public KeyMappings(CwaFX cwaFX) {
-        file = new File(cwaFX.getConfig().getSettingsBaseDir(), "keyMappings.json");
-        JSONObject loaded = JsonFileStore.read(file, cwaFX, KeyMapping.class);
+        ConfigurationFile configuration = new ConfigurationFile(cwaFX.getConfig().getSettingsBaseDir(), "keyMappings.json");
+        JSONObject loaded = JsonFileStore.read(configuration.checkedFile(), cwaFX, KeyMapping.class);
         try {
             for (String name : loaded.keySet()) decode(loaded.getStr(name));
         } catch (RuntimeException failure) {
-            JsonFileStore.reportCorruption(file, cwaFX, KeyMapping.class, failure);
+            JsonFileStore.reportCorruption(configuration.checkedFile(), cwaFX, KeyMapping.class, failure);
             loaded = new JSONObject();
         }
         json = loaded;
         cwaFX.addOnEvent(e -> {
             if (e instanceof DestroyEvent) {
-                synchronized (this) { JsonFileStore.write(file, json.toString()); }
+                String snapshot;
+                synchronized (this) { snapshot = json.toString(); }
+                cwaFX.saveConfiguration(configuration, snapshot);
             }
         });
     }

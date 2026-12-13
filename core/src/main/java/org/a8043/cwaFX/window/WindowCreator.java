@@ -13,7 +13,6 @@ import lombok.Setter;
 import org.a8043.cwaFX.*;
 import org.a8043.cwaFX.events.DestroyEvent;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -38,15 +37,16 @@ public class WindowCreator {
     public WindowCreator(AppContext context) {
         this.context = context;
 
-        File statusFile = new File(context.getCwaFX().getConfig().getSettingsBaseDir(), "windowStatus.json");
-        JSONObject loaded = JsonFileStore.read(statusFile, context.getCwaFX(), WindowStatus.class);
+        ConfigurationFile configuration = new ConfigurationFile(context.getCwaFX().getConfig().getSettingsBaseDir(),
+            "windowStatus.json");
+        JSONObject loaded = JsonFileStore.read(configuration.checkedFile(), context.getCwaFX(), WindowStatus.class);
         try {
             for (String name : loaded.keySet()) {
                 if (loaded.getJSONObject(name) == null) throw new IllegalArgumentException("Invalid window status: " + name);
                 loaded.getJSONObject(name).toBean(WindowStatus.class);
             }
         } catch (RuntimeException failure) {
-            JsonFileStore.reportCorruption(statusFile, context.getCwaFX(), WindowStatus.class, failure);
+            JsonFileStore.reportCorruption(configuration.checkedFile(), context.getCwaFX(), WindowStatus.class, failure);
             loaded = new JSONObject();
         }
         statusJson = loaded;
@@ -62,7 +62,7 @@ public class WindowCreator {
                     }
                 }
                 try {
-                    JsonFileStore.write(statusFile, statusJson.toString());
+                    context.getCwaFX().saveConfiguration(configuration, statusJson.toString());
                 } catch (RuntimeException | Error writeFailure) {
                     failure = appendFailure(failure, writeFailure);
                 }
