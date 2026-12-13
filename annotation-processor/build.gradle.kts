@@ -27,9 +27,9 @@ publishing {
 
                 developers {
                     developer {
-                        id.set(project.findProperty("developerId") as String)
-                        name.set(project.findProperty("developerName") as String)
-                        email.set(project.findProperty("developerEmail") as String)
+                        id.set(providers.gradleProperty("developerId"))
+                        name.set(providers.gradleProperty("developerName"))
+                        email.set(providers.gradleProperty("developerEmail"))
                     }
                 }
 

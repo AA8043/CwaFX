@@ -119,6 +119,8 @@ public class GreetingService {
 
 ## 构建和测试
 
+普通构建无需 Maven Central 凭据或开发者元数据。PR 会运行 Windows JDK 25 构建检查。
+
 ```bash
 ./gradlew build
 ```

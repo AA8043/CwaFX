@@ -1,3 +1,8 @@
+import io.github.gradlenexus.publishplugin.AbstractNexusStagingRepositoryTask
+import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+import org.gradle.plugins.signing.Sign
+
 plugins {
     id("io.github.gradle-nexus.publish-plugin") version "2.0.0"
 }
@@ -5,15 +10,38 @@ plugins {
 group = "io.github.aa8043"
 version = "1.9.0"
 
+val developerProperties = listOf("developerId", "developerName", "developerEmail")
+val centralProperties = listOf("centralUsername", "centralPassword")
+
+fun registerPublicationValidation(name: String, properties: List<String>) = tasks.register(name) {
+    val values = properties.associateWith { providers.gradleProperty(it) }
+    doLast {
+        val missing = values.filterValues { it.orNull.isNullOrBlank() }.keys
+        if (missing.isNotEmpty()) {
+            throw GradleException("Missing publication properties: ${missing.joinToString()}")
+        }
+    }
+}
+
+val validateMavenPublication = registerPublicationValidation("validateMavenPublication", developerProperties)
+val validateSonatypePublication = registerPublicationValidation("validateSonatypePublication", centralProperties)
+validateSonatypePublication.configure {
+    dependsOn(validateMavenPublication)
+}
+
 nexusPublishing {
     repositories {
         sonatype {
             nexusUrl.set(uri("https://ossrh-staging-api.central.sonatype.com/service/local/"))
             snapshotRepositoryUrl.set(uri("https://central.sonatype.com/repository/maven-snapshots/"))
-            username.set(project.findProperty("centralUsername") as String)
-            password.set(project.findProperty("centralPassword") as String)
+            username.set(providers.gradleProperty("centralUsername"))
+            password.set(providers.gradleProperty("centralPassword"))
         }
     }
+}
+
+tasks.withType<AbstractNexusStagingRepositoryTask>().configureEach {
+    dependsOn(validateSonatypePublication)
 }
 
 subprojects {
@@ -46,5 +74,15 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         maxParallelForks = 2
+    }
+
+    tasks.withType<AbstractPublishToMaven>().configureEach {
+        dependsOn(validateMavenPublication)
+    }
+    tasks.withType<PublishToMavenRepository>().matching { it.name.endsWith("ToSonatypeRepository") }.configureEach {
+        dependsOn(validateSonatypePublication)
+    }
+    tasks.withType<Sign>().configureEach {
+        dependsOn(validateMavenPublication)
     }
 }
