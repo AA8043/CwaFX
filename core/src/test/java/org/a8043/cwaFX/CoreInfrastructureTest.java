@@ -60,7 +60,7 @@ class CoreInfrastructureTest {
     void parameterizedSingletonCanBeCreatedBeforeAutomaticInitialization() {
         CwaFX cwaFX = new CwaFX(CoreInfrastructureTest.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(ParameterizedSingleton.class,
+        context.getClasses().register(ParameterizedSingleton.class,
             Arrays.stream(ParameterizedSingleton.class.getAnnotations()).toList());
 
         ParameterizedSingleton bean = context.getBean(ParameterizedSingleton.class, "", "configured");
@@ -93,7 +93,7 @@ class CoreInfrastructureTest {
     @Test
     void classesFindsRegisteredAnnotationsAndDeclaredMembers() {
         Classes classes = new Classes();
-        classes.getClassMap().put(AnnotatedComponent.class,
+        classes.register(AnnotatedComponent.class,
             Arrays.stream(AnnotatedComponent.class.getAnnotations()).toList());
 
         assertNotNull(classes.getAnnotation(AnnotatedComponent.class, Bean.class));

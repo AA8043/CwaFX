@@ -13,11 +13,33 @@ import org.a8043.cwaFX.userEvent.UserEventWrapper;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @AutoService(AnnotationHandler.class)
 public class BeanHandler implements AnnotationHandler<Bean> {
+    private record EventMethods(Map<Class<?>, List<Method>> userEvents, Map<String, List<Method>> hotkeys) {
+    }
+
+    private static final ClassValue<EventMethods> EVENT_METHODS = new ClassValue<>() {
+        @Override
+        protected EventMethods computeValue(Class<?> type) {
+            Map<Class<?>, List<Method>> userEvents = new HashMap<>();
+            Map<String, List<Method>> hotkeys = new HashMap<>();
+            for (Method method : type.getDeclaredMethods()) {
+                OnEvent event = method.getAnnotation(OnEvent.class);
+                if (event != null) userEvents.computeIfAbsent(event.value(), key -> new ArrayList<>()).add(method);
+                OnKeyPressed hotkey = method.getAnnotation(OnKeyPressed.class);
+                if (hotkey != null) hotkeys.computeIfAbsent(hotkey.value(), key -> new ArrayList<>()).add(method);
+            }
+            return new EventMethods(userEvents, hotkeys);
+        }
+    };
+
     @SneakyThrows
     @Override
     public void onEvent(Class<?> clazz, Bean annotation, Event event, AppContext context) {
@@ -47,20 +69,20 @@ public class BeanHandler implements AnnotationHandler<Bean> {
                 injectPendingDependencies(newBean, context);
             }
 
-            case UserEventWrapper wrapper -> Util.getMethods(clazz, OnEvent.class).forEach(method -> {
-                if (method.getAnnotation(OnEvent.class).value().equals(wrapper.getEvent().getClass())) {
-                    context.getBeans(clazz).forEach(bean -> Util.invokeMethod(method, bean, wrapper.getEvent()));
-                }
-            });
+            case UserEventWrapper wrapper -> invokeEventMethods(clazz, context,
+                EVENT_METHODS.get(clazz).userEvents().get(wrapper.getEvent().getClass()), wrapper.getEvent());
 
-            case KeyPressEvent key -> Util.getMethods(clazz, OnKeyPressed.class).forEach(method -> {
-                if (method.getAnnotation(OnKeyPressed.class).value().equals(key.getName())) {
-                    context.getBeans(clazz).forEach(bean -> Util.invokeMethod(method, bean));
-                }
-            });
+            case KeyPressEvent key -> invokeEventMethods(clazz, context, EVENT_METHODS.get(clazz).hotkeys().get(key.getName()));
 
             default -> {
             }
+        }
+    }
+
+    private static void invokeEventMethods(Class<?> clazz, AppContext context, List<Method> methods, Object... args) {
+        if (methods == null) return;
+        for (Method method : methods) {
+            for (Object bean : context.getBeans(clazz)) Util.invokeMethod(method, bean, args);
         }
     }
 
@@ -146,5 +168,10 @@ public class BeanHandler implements AnnotationHandler<Bean> {
     @Override
     public Class<Bean> getType() {
         return Bean.class;
+    }
+
+    @Override
+    public Set<Class<? extends Event>> getEventTypes() {
+        return Set.of(InitEvent.class, DestroyEvent.class, NewBeanEvent.class, UserEventWrapper.class, KeyPressEvent.class);
     }
 }

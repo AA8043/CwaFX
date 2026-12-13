@@ -14,6 +14,7 @@ import org.a8043.cwaFX.navigation.PageDefinition;
 import org.a8043.cwaFX.navigation.PageRegistry;
 
 import java.net.URL;
+import java.util.Set;
 
 @AutoService(AnnotationHandler.class)
 public class FxmlViewHandler implements AnnotationHandler<FxmlView> {
@@ -60,5 +61,10 @@ public class FxmlViewHandler implements AnnotationHandler<FxmlView> {
     @Override
     public Class<FxmlView> getType() {
         return FxmlView.class;
+    }
+
+    @Override
+    public Set<Class<? extends Event>> getEventTypes() {
+        return Set.of(NewBeanEvent.class);
     }
 }

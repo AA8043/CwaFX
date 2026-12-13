@@ -24,7 +24,7 @@ class AutowiredInjectionTest {
     void injectsSingleExistingBeanByTypeWhenNameIsOmitted() {
         CwaFX cwaFX = new CwaFX(Consumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(Consumer.class,
+        context.getClasses().register(Consumer.class,
             Arrays.stream(Consumer.class.getAnnotations()).toList());
 
         Node node = new Rectangle();
@@ -40,7 +40,7 @@ class AutowiredInjectionTest {
     void doesNotInjectAnAmbiguousUnqualifiedDependencyWhenAnotherBeanIsAdded() {
         CwaFX cwaFX = new CwaFX(Consumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(Consumer.class,
+        context.getClasses().register(Consumer.class,
             Arrays.stream(Consumer.class.getAnnotations()).toList());
 
         context.addBean(new BeanKey(Node.class, "first"), new Rectangle());
@@ -57,7 +57,7 @@ class AutowiredInjectionTest {
     void prefersTheFieldNameWhenSeveralBeansOfTheSameTypeExist() {
         CwaFX cwaFX = new CwaFX(Consumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(Consumer.class,
+        context.getClasses().register(Consumer.class,
             Arrays.stream(Consumer.class.getAnnotations()).toList());
 
         Node unrelated = new Rectangle();
@@ -78,7 +78,7 @@ class AutowiredInjectionTest {
     void fallsBackToTheOnlyBeanWhenTheDefaultFieldNameDoesNotMatch() {
         CwaFX cwaFX = new CwaFX(LegacyConsumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(LegacyConsumer.class,
+        context.getClasses().register(LegacyConsumer.class,
             Arrays.stream(LegacyConsumer.class.getAnnotations()).toList());
 
         Node onlyBean = new Rectangle();
@@ -93,7 +93,7 @@ class AutowiredInjectionTest {
     void doesNotUseTypeFallbackForParameterizedDependencies() {
         CwaFX cwaFX = new CwaFX(GenericConsumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(GenericConsumer.class,
+        context.getClasses().register(GenericConsumer.class,
             Arrays.stream(GenericConsumer.class.getAnnotations()).toList());
 
         List<Object> unrelated = new ArrayList<>();
@@ -112,7 +112,7 @@ class AutowiredInjectionTest {
     void keepsParameterizedDependencyPendingUntilItsNamedBeanArrives() {
         CwaFX cwaFX = new CwaFX(GenericConsumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(GenericConsumer.class,
+        context.getClasses().register(GenericConsumer.class,
             Arrays.stream(GenericConsumer.class.getAnnotations()).toList());
 
         GenericConsumer consumer = new GenericConsumer();
@@ -132,7 +132,7 @@ class AutowiredInjectionTest {
     void initializesBeanCreatedAfterApplicationStartup() {
         CwaFX cwaFX = new CwaFX(InitializedConsumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(InitializedConsumer.class,
+        context.getClasses().register(InitializedConsumer.class,
             Arrays.stream(InitializedConsumer.class.getAnnotations()).toList());
         cwaFX.notifyEvent(new InitEvent(2));
 
@@ -150,7 +150,7 @@ class AutowiredInjectionTest {
     void injectsAnInterfaceDependencyRegisteredAfterTheConsumer() {
         CwaFX cwaFX = new CwaFX(DelayedConsumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(DelayedConsumer.class,
+        context.getClasses().register(DelayedConsumer.class,
             Arrays.stream(DelayedConsumer.class.getAnnotations()).toList());
 
         DelayedConsumer consumer = new DelayedConsumer();
@@ -166,7 +166,7 @@ class AutowiredInjectionTest {
     void registersBeanBeforePublishingNewBeanEvent() throws ReflectiveOperationException {
         CwaFX cwaFX = new CwaFX(EventReentrantBean.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(EventReentrantBean.class,
+        context.getClasses().register(EventReentrantBean.class,
             Arrays.stream(EventReentrantBean.class.getAnnotations()).toList());
 
         AtomicReference<Object> observedBean = new AtomicReference<>();
@@ -201,7 +201,7 @@ class AutowiredInjectionTest {
     void resolvesEveryPendingFieldAndNeverFallsBackForExplicitNames() {
         CwaFX cwaFX = new CwaFX(MultiPendingConsumer.class, new String[0]);
         AppContext context = cwaFX.getContext();
-        context.getClasses().getClassMap().put(MultiPendingConsumer.class,
+        context.getClasses().register(MultiPendingConsumer.class,
             Arrays.stream(MultiPendingConsumer.class.getAnnotations()).toList());
 
         MultiPendingConsumer consumer = new MultiPendingConsumer();

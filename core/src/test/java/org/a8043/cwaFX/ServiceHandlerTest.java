@@ -78,7 +78,7 @@ class ServiceHandlerTest {
     }
 
     private static void register(AppContext context, Class<?>... classes) {
-        Arrays.stream(classes).forEach(clazz -> context.getClasses().getClassMap().put(clazz,
+        Arrays.stream(classes).forEach(clazz -> context.getClasses().register(clazz,
             Arrays.stream(clazz.getAnnotations()).toList()));
     }
 

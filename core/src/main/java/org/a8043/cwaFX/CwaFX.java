@@ -83,11 +83,19 @@ public class CwaFX {
     private final AtomicReference<Throwable> fxLoadFailure = new AtomicReference<>();
     private final CompletableFuture<Void> fxStopping = new CompletableFuture<>();
     private final List<Consumer<Event>> onEventList = new CopyOnWriteArrayList<>();
+    private final Map<Class<?>, List<AnnotationCallback>> eventCallbacks = new HashMap<>();
+    private long indexedRevision = -1;
     private final Object userEventMonitor = new Object();
     private final Deque<org.a8043.cwaFX.userEvent.Event> pendingUserEvents = new ArrayDeque<>();
     private final Set<String> corruptionEvents = new HashSet<>();
     private boolean startupEventsDispatched;
     private boolean userEventsClosed;
+
+    private record AnnotationCallback(Class<?> clazz, Annotation annotation, AnnotationHandler<Annotation> handler) {
+        void invoke(Event event, AppContext context) {
+            handler.onEvent(clazz, annotation, event, context);
+        }
+    }
 
     /**
      * Creates an unstarted application and installs it in {@link CwaPlatform}.
@@ -167,7 +175,7 @@ public class CwaFX {
 
             log.info("Scanning classes...");
             ClassUtil.scanPackage(clazz.getPackageName()).forEach(c ->
-                context.getClasses().getClassMap().put(c, Arrays.stream(c.getAnnotations()).toList()));
+                context.getClasses().register(c, Arrays.asList(c.getAnnotations())));
 
             log.info("Initializing for the first time...");
             notifyEvent(new InitEvent(0));
@@ -214,12 +222,9 @@ public class CwaFX {
         log.debug("Notifying event: {}", event);
         boolean destroying = event instanceof DestroyEvent;
         List<Throwable> failures = new ArrayList<>();
-        context.getClasses().getClassMap().forEach((clazz, annotations) -> annotations.forEach(annotation ->
-            ANNOTATION_HANDLERS.stream()
-                .filter(handler -> handler.getType().isAssignableFrom(annotation.annotationType()))
-                .map(handler -> (AnnotationHandler<Annotation>) handler)
-                .forEach(handler -> runEventCallback(destroying, failures,
-                    () -> handler.onEvent(clazz, annotation, event, context)))));
+        for (AnnotationCallback callback : callbacksFor(event.getClass())) {
+            runEventCallback(destroying, failures, () -> callback.invoke(event, context));
+        }
         onEventList.forEach(callback -> runEventCallback(destroying, failures, () -> callback.accept(event)));
 
         if (event instanceof InitEvent init && init.getSequence() == 2) {
@@ -227,6 +232,34 @@ public class CwaFX {
             context.completeInitialization();
         }
         if (destroying && !failures.isEmpty()) throw aggregateFailures(failures);
+    }
+
+    private synchronized List<AnnotationCallback> callbacksFor(Class<?> eventType) {
+        Classes classes = context.getClasses();
+        long revision = classes.revision();
+        if (indexedRevision != revision) {
+            eventCallbacks.clear();
+            indexedRevision = revision;
+        }
+        return eventCallbacks.computeIfAbsent(eventType, this::indexCallbacks);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<AnnotationCallback> indexCallbacks(Class<?> eventType) {
+        List<AnnotationHandler<?>> handlers = ANNOTATION_HANDLERS.stream()
+            .filter(handler -> handler.getEventTypes().stream().anyMatch(type -> type.isAssignableFrom(eventType)))
+            .toList();
+        List<AnnotationCallback> callbacks = new ArrayList<>();
+        context.getClasses().scannedClasses().forEach((clazz, annotations) -> {
+            for (Annotation annotation : annotations) {
+                for (AnnotationHandler<?> handler : handlers) {
+                    if (handler.getType().isAssignableFrom(annotation.annotationType())) {
+                        callbacks.add(new AnnotationCallback(clazz, annotation, (AnnotationHandler<Annotation>) handler));
+                    }
+                }
+            }
+        });
+        return callbacks;
     }
 
     private void runEventCallback(boolean continueAfterFailure, List<Throwable> failures, Runnable callback) {

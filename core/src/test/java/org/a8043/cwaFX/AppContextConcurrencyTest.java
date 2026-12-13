@@ -510,7 +510,7 @@ class AppContextConcurrencyTest {
     private static CwaFX application(boolean ready, Class<?>... types) {
         CwaFX app = new CwaFX(AppContextConcurrencyTest.class, new String[0]);
         for (Class<?> type : types) {
-            app.getContext().getClasses().getClassMap().put(type, Arrays.asList(type.getAnnotations()));
+            app.getContext().getClasses().register(type, Arrays.asList(type.getAnnotations()));
         }
         if (ready) app.notifyEvent(new InitEvent(2));
         return app;
