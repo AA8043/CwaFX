@@ -8,7 +8,7 @@ import java.lang.reflect.Method;
 /**
  * All JavaFX internals are isolated here. No internal types leak into the published API.
  */
-final class JavaFxWindowPeer {
+final class JavaFxWindowPeer implements WindowChrome.Peer {
     private final Method getPeer;
     private final Method visibleChanging;
     private final Method setPeer;
@@ -33,7 +33,8 @@ final class JavaFxWindowPeer {
         }
     }
 
-    long prepare(Stage stage) {
+    @Override
+    public long prepare(Stage stage) {
         Window.requireFxThread();
         Object peer = invoke(getPeer, null, stage);
         if (peer == null) {
@@ -48,7 +49,8 @@ final class JavaFxWindowPeer {
     /**
      * Closes a prepared peer when show failed before JavaFX took ownership of its lifecycle.
      */
-    void discard(Stage stage) {
+    @Override
+    public void discard(Stage stage) {
         Object peer = invoke(getPeer, null, stage);
         if (peer != null) {
             invoke(close, peer);

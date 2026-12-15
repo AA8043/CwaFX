@@ -17,7 +17,7 @@ final class WindowChrome implements AutoCloseable {
     private final Scene scene;
     private final TitleBarMode mode;
     private final TitleBarBackend backend;
-    private final JavaFxWindowPeer peer;
+    private final Peer peer;
     private final EventHandler<WindowEvent> hidden = _ -> detach();
     private TitleBarAppearance appearance;
     private TitleBarBackend.Session session;
@@ -28,17 +28,21 @@ final class WindowChrome implements AutoCloseable {
     }
 
     WindowChrome(Stage stage, StackPane content, WindowOptions options, TitleBarBackend backend) {
+        this(stage, content, options, backend, null);
+    }
+
+    WindowChrome(Stage stage, StackPane content, WindowOptions options, TitleBarBackend backend, Peer peer) {
         this.stage = stage;
         this.scene = stage.getScene();
         this.mode = options.getTitleBarMode();
         this.appearance = options.getAppearance();
         this.backend = backend;
         if (mode == TitleBarMode.SYSTEM) {
-            peer = null;
+            this.peer = null;
             return;
         }
         backend.capabilities().validate(mode, appearance);
-        peer = new JavaFxWindowPeer();
+        this.peer = peer == null ? new JavaFxWindowPeer() : peer;
         BorderPane root = new BorderPane(content);
         root.getStyleClass().add("window-frame");
         scene.setRoot(root);
@@ -123,5 +127,10 @@ final class WindowChrome implements AutoCloseable {
         closed = true;
         stage.removeEventHandler(WindowEvent.WINDOW_HIDDEN, hidden);
         detach();
+    }
+
+    interface Peer {
+        long prepare(Stage stage);
+        void discard(Stage stage);
     }
 }

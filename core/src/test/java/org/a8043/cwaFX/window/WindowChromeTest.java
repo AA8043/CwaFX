@@ -91,6 +91,7 @@ class WindowChromeTest {
                 fixture.backend.failInstall = true;
                 assertThrows(IllegalStateException.class, fixture.chrome::show);
                 assertFalse(fixture.stage.isShowing());
+                assertEquals(1, fixture.peer.discards);
                 fixture.backend.failInstall = false;
                 fixture.chrome.show();
                 assertTrue(fixture.stage.isShowing());
@@ -149,19 +150,29 @@ class WindowChromeTest {
         StackPane content = new StackPane();
         stage.setScene(new Scene(content, 600, 400));
         FakeBackend backend = new FakeBackend();
-        return new Fixture(stage, backend, new WindowChrome(stage, content, options, backend));
+        FakePeer peer = new FakePeer();
+        return new Fixture(stage, backend, peer, new WindowChrome(stage, content, options, backend, peer));
     }
 
     @Value
     private static class Fixture {
         Stage stage;
         FakeBackend backend;
+        FakePeer peer;
         WindowChrome chrome;
 
         void close() {
             chrome.close();
             stage.hide();
         }
+    }
+
+    private static class FakePeer implements WindowChrome.Peer {
+        int discards;
+
+        @Override public long prepare(Stage stage) { return 1; }
+
+        @Override public void discard(Stage stage) { discards++; }
     }
 
     private static class FakeBackend implements TitleBarBackend {
