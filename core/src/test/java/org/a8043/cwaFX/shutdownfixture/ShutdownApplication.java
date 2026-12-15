@@ -69,6 +69,22 @@ public final class ShutdownApplication {
         };
         tasks.executeTask(task);
         await(taskStarted);
+        CountDownLatch secondWorkerStarted = new CountDownLatch(1);
+        Task<Void> secondWorker = new Task<>() {
+            @Override protected Void call() throws InterruptedException {
+                secondWorkerStarted.countDown();
+                releaseTask.await();
+                return null;
+            }
+        };
+        tasks.executeTask(secondWorker);
+        await(secondWorkerStarted);
+        Task<Void> queued = new Task<>() {
+            @Override protected Void call() {
+                return fail("Queued work ran during shutdown");
+            }
+        };
+        tasks.executeTask(queued);
 
         BeanKey key = new BeanKey(String.class, "replacement");
         context.addBean(key, "committed");
@@ -82,6 +98,8 @@ public final class ShutdownApplication {
             assertNull(context.findBeanExact(Window.class, "main"));
             assertTrue(tasks.getTasks().isEmpty());
             assertTrue(task.isCancelled());
+            assertTrue(secondWorker.isCancelled());
+            assertThrows(CancellationException.class, () -> queued.get(1, TimeUnit.SECONDS));
             return null;
         });
         app.addOnEvent(event -> {
