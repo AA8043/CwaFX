@@ -26,6 +26,7 @@ public final class CommandRegistry implements AutoCloseable {
     private final CwaFX.EventSubscription destroySubscription;
     private final Object lock = new Object();
     private final Map<String, CommandDefinition> definitions = new LinkedHashMap<>();
+    private List<CommandDescriptor> descriptors;
     private final Map<String, Invocation> running = new HashMap<>();
     private final Set<CompletableFuture<CommandResult>> pending = new HashSet<>();
     private final ReadOnlyLongWrapper revision = new ReadOnlyLongWrapper(this, "revision");
@@ -49,6 +50,7 @@ public final class CommandRegistry implements AutoCloseable {
             if (definitions.putIfAbsent(definition.getDescriptor().getId(), definition) != null) {
                 throw new IllegalArgumentException("Duplicate command: " + definition.getDescriptor().getId());
             }
+            descriptors = null;
         }
         refresh();
     }
@@ -56,7 +58,10 @@ public final class CommandRegistry implements AutoCloseable {
     public boolean unregister(String id) {
         requireFxThread();
         boolean removed;
-        synchronized (lock) { removed = definitions.remove(id) != null; }
+        synchronized (lock) {
+            removed = definitions.remove(id) != null;
+            if (removed) descriptors = null;
+        }
         if (removed) refresh();
         return removed;
     }
@@ -64,7 +69,8 @@ public final class CommandRegistry implements AutoCloseable {
     /** An immutable snapshot containing no callbacks. */
     public List<CommandDescriptor> getCommands() {
         synchronized (lock) {
-            return definitions.values().stream().map(CommandDefinition::getDescriptor).toList();
+            if (descriptors == null) descriptors = definitions.values().stream().map(CommandDefinition::getDescriptor).toList();
+            return descriptors;
         }
     }
 
@@ -234,6 +240,7 @@ public final class CommandRegistry implements AutoCloseable {
             if (closed) return;
             closed = true;
             definitions.clear();
+            descriptors = List.of();
             unfinished = List.copyOf(pending);
             pending.clear();
             running.clear();

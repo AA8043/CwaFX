@@ -34,6 +34,8 @@ public final class CommandPalette extends VBox implements AutoCloseable {
     private final Map<String, Editor> editors = new LinkedHashMap<>();
     private final InvalidationListener registryChanged = _ -> refresh();
     private final EventHandler<KeyEvent> keys = this::handleKey;
+    private List<CommandDescriptor> indexedCommands = List.of();
+    private List<SearchEntry> searchEntries = List.of();
     private CommandDescriptor editing;
     private Map<String, Object> confirmationArguments;
     private Runnable onCloseRequest;
@@ -61,9 +63,15 @@ public final class CommandPalette extends VBox implements AutoCloseable {
         list.setCellFactory(_ -> new ListCell<>() {
             @Override protected void updateItem(CommandDescriptor item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.getTitle() + "  ·  " + item.getId()
-                                                       + (registry.isAvailable(item.getId(), context) ? "" : "  (" + I18n.get("command.unavailable") + ")"));
-                setOpacity(empty || item == null || registry.isAvailable(item.getId(), context) ? 1 : 0.55);
+                if (empty || item == null) {
+                    setText(null);
+                    setOpacity(1);
+                    return;
+                }
+                boolean available = registry.isAvailable(item.getId(), context);
+                setText(item.getTitle() + "  ·  " + item.getId()
+                    + (available ? "" : "  (" + I18n.get("command.unavailable") + ")"));
+                setOpacity(available ? 1 : 0.55);
             }
         });
         list.setOnMouseClicked(event -> { if (event.getClickCount() == 2) select(); });
@@ -105,7 +113,8 @@ public final class CommandPalette extends VBox implements AutoCloseable {
 
     private void refresh() {
         if (closed) return;
-        if (editing != null && !executing && !registry.getCommands().contains(editing)) {
+        List<CommandDescriptor> commands = registry.getCommands();
+        if (editing != null && !executing && !commands.contains(editing)) {
             showList();
             status.setText(I18n.get("command.result.NOT_FOUND"));
             return;
@@ -114,11 +123,19 @@ public final class CommandPalette extends VBox implements AutoCloseable {
             String selected = list.getSelectionModel().getSelectedItem() == null ? null
                 : list.getSelectionModel().getSelectedItem().getId();
             String query = search.getText().strip().toLowerCase(Locale.ROOT);
-            List<CommandDescriptor> matches = registry.getCommands().stream()
-                .filter(command -> matches(command, query))
-                .sorted(Comparator.comparingInt((CommandDescriptor command) -> rank(command, query))
-                    .thenComparing(command -> command.getTitle().toLowerCase(Locale.ROOT))
-                    .thenComparing(CommandDescriptor::getId)).toList();
+            if (indexedCommands != commands) {
+                searchEntries = commands.stream().map(SearchEntry::new)
+                    .sorted(Comparator.comparing(SearchEntry::title).thenComparing(entry -> entry.command().getId()))
+                    .toList();
+                indexedCommands = commands;
+            }
+            List<CommandDescriptor> matches = new ArrayList<>();
+            List<CommandDescriptor> otherMatches = new ArrayList<>();
+            for (SearchEntry entry : searchEntries) {
+                if (entry.title().startsWith(query) || entry.id().startsWith(query)) matches.add(entry.command());
+                else if (entry.matches(query)) otherMatches.add(entry.command());
+            }
+            matches.addAll(otherMatches);
             list.getItems().setAll(matches);
             list.getSelectionModel().select(matches.stream().filter(command -> command.getId().equals(selected))
                 .findFirst().orElse(matches.isEmpty() ? null : matches.getFirst()));
@@ -128,16 +145,20 @@ public final class CommandPalette extends VBox implements AutoCloseable {
         updateAction();
     }
 
-    private static boolean matches(CommandDescriptor command, String query) {
-        return command.getTitle().toLowerCase(Locale.ROOT).contains(query)
-               || command.getId().toLowerCase(Locale.ROOT).contains(query)
-               || command.getDescription().toLowerCase(Locale.ROOT).contains(query)
-               || command.getKeywords().stream().anyMatch(keyword -> keyword.toLowerCase(Locale.ROOT).contains(query));
-    }
+    private record SearchEntry(CommandDescriptor command, String title, String id, String description, List<String> keywords) {
+        SearchEntry(CommandDescriptor command) {
+            this(command, command.getTitle().toLowerCase(Locale.ROOT), command.getId().toLowerCase(Locale.ROOT),
+                command.getDescription().toLowerCase(Locale.ROOT),
+                command.getKeywords().stream().map(keyword -> keyword.toLowerCase(Locale.ROOT)).toList());
+        }
 
-    private static int rank(CommandDescriptor command, String query) {
-        return command.getTitle().toLowerCase(Locale.ROOT).startsWith(query)
-               || command.getId().toLowerCase(Locale.ROOT).startsWith(query) ? 0 : 1;
+        boolean matches(String query) {
+            if (title.contains(query) || id.contains(query) || description.contains(query)) return true;
+            for (String keyword : keywords) {
+                if (keyword.contains(query)) return true;
+            }
+            return false;
+        }
     }
 
     private void select() {

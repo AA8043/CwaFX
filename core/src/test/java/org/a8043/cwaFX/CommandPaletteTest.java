@@ -54,6 +54,10 @@ class CommandPaletteTest {
                     assertEquals("b", list(palette).getSelectionModel().getSelectedItem().getId());
                     search(palette).setText("VERSION");
                     assertEquals("c", list(palette).getItems().getFirst().getId());
+                    assertTrue(registry.unregister("c"));
+                    assertTrue(list(palette).getItems().isEmpty());
+                    registry.register(CommandDefinition.builder("c", "Version history").handler((_, _) -> null));
+                    assertEquals("Version history", list(palette).getItems().getFirst().getTitle());
                     search(palette).setText("missing");
                     assertTrue(list(palette).getItems().isEmpty());
                     assertTrue(run(palette).isDisabled());
