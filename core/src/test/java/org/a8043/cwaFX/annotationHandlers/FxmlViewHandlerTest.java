@@ -5,6 +5,8 @@ import javafx.scene.Node;
 import org.a8043.cwaFX.AppContext;
 import org.a8043.cwaFX.BeanKey;
 import org.a8043.cwaFX.CwaFX;
+import org.a8043.cwaFX.annotations.bean.Initialize;
+import org.a8043.cwaFX.annotations.bean.PreDestroy;
 import org.a8043.cwaFX.annotations.view.FxmlView;
 import org.a8043.cwaFX.events.NewBeanEvent;
 import org.a8043.cwaFX.navigation.PageRegistry;
@@ -88,7 +90,34 @@ class FxmlViewHandlerTest {
         assertNotNull(context.findBeanExact(Node.class, nodeKey.getName()));
     }
 
+    @Test
+    void preservesThePagePreparationFailureWhenControllerCleanupAlsoFails() {
+        AppContext context = new CwaFX(FailingView.class, new String[0]).getContext();
+        BeanKey key = new BeanKey(FailingView.class, "failing");
+        new FxmlViewHandler().onEvent(FailingView.class, FailingView.class.getAnnotation(FxmlView.class),
+            new NewBeanEvent(key, new FailingView()), context);
+
+        var page = context.getBean(PageRegistry.class, "PageRegistry").get("failingNode");
+        IllegalArgumentException primary = assertThrows(IllegalArgumentException.class, page::create);
+        assertEquals("Page preparation failed", primary.getMessage());
+        assertEquals(1, primary.getSuppressed().length);
+        assertEquals("Page cleanup failed", primary.getSuppressed()[0].getMessage());
+    }
+
     @FxmlView(fxml = "org/a8043/cwaFX/annotationHandlers/FxmlViewHandlerTest.fxml")
     public static class TestView {
+    }
+
+    @FxmlView(fxml = "org/a8043/cwaFX/annotationHandlers/FxmlViewHandlerTest.fxml")
+    public static class FailingView {
+        @Initialize
+        public void prepare() {
+            throw new IllegalArgumentException("Page preparation failed");
+        }
+
+        @PreDestroy
+        public void cleanup() {
+            throw new IllegalStateException("Page cleanup failed");
+        }
     }
 }

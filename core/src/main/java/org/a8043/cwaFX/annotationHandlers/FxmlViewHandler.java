@@ -38,7 +38,11 @@ public class FxmlViewHandler implements AnnotationHandler<FxmlView> {
                 return new PageDefinition(page.getName(), page.getNode(), page.getController(),
                     () -> BeanHandler.destroyPageBean(clazz, controller));
             } catch (RuntimeException | Error failure) {
-                BeanHandler.destroyPageBean(clazz, controller);
+                try {
+                    BeanHandler.destroyPageBean(clazz, controller);
+                } catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
                 throw failure;
             }
         }));
