@@ -23,6 +23,7 @@ public class KeyMappings {
     private final ObservableList<KeyMapping> observable = FXCollections.observableArrayList();
     private final ObservableList<KeyMapping> readOnly = FXCollections.unmodifiableObservableList(observable);
     private final JSONObject json;
+    private volatile List<KeyMapping> snapshot = List.of();
 
     public KeyMappings(CwaFX cwaFX) {
         ConfigurationFile configuration = cwaFX.getConfig().configurationFile("keyMappings.json");
@@ -44,7 +45,7 @@ public class KeyMappings {
     }
 
     /** Immutable snapshot, in registration order. Use getMappings() for observable FX updates. */
-    public synchronized List<KeyMapping> getKeyMappings() { return List.copyOf(mappings.values()); }
+    public List<KeyMapping> getKeyMappings() { return snapshot; }
 
     /** Live, unmodifiable view. Access and attach listeners on the FX thread. */
     public ObservableList<KeyMapping> getMappings() { return readOnly; }
@@ -58,6 +59,7 @@ public class KeyMappings {
             String saved = json.getStr(mapping.getName());
             mappings.put(mapping.getName(), saved == null ? mapping.withKey(mapping.getDefaultKey(), false)
                 : mapping.withKey(decode(saved), true));
+            snapshot = List.copyOf(mappings.values());
         }
         publish();
     }
@@ -69,6 +71,7 @@ public class KeyMappings {
             KeyMapping mapping = requireMapping(name);
             json.set(name, key == KeyCombination.NO_MATCH ? "NO_MATCH" : key.getName());
             mappings.put(name, mapping.withKey(key, true));
+            snapshot = List.copyOf(mappings.values());
         }
         publish();
     }
@@ -89,6 +92,7 @@ public class KeyMappings {
             KeyMapping mapping = requireMapping(name);
             json.remove(name);
             mappings.put(name, mapping.withKey(mapping.getDefaultKey(), false));
+            snapshot = List.copyOf(mappings.values());
         }
         publish();
     }
@@ -98,6 +102,7 @@ public class KeyMappings {
         synchronized (this) {
             json.clear();
             mappings.replaceAll((_, mapping) -> mapping.withKey(mapping.getDefaultKey(), false));
+            snapshot = List.copyOf(mappings.values());
         }
         publish();
     }
