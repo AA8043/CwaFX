@@ -54,9 +54,9 @@
 
 ## 日志
 
-CwaFX 默认在运行时提供 Log4j2。随库提供的 `log4j2.xml` 以 `DEBUG` 级别写入控制台和用户目录中的 `.simpleCode/logs/yyyy-MM-dd.log`。
+CwaFX 默认在运行时提供 Log4j2。随库提供的 `log4j2.xml` 仅将 `INFO` 及以上级别的消息写入控制台，并省略异常详情。
 
-应用可复制默认文件，按需调整级别、输出位置和格式，再用 JVM 参数 `-Dlog4j2.configurationFile=/path/to/my-log4j2.xml` 指定应用配置文件。显式指定文件可避免多个 JAR 含有同名配置时受 classpath 顺序影响。
+应用可复制默认文件，修改根日志级别和 appender，再用 JVM 参数 `-Dlog4j2.configurationFile=/path/to/my-log4j2.xml` 指定应用配置文件。通过 `File` 或 `RollingFile` appender 的 `fileName` 可选择写入目录。需要记录完整异常时，在所选 appender 的 `PatternLayout` 中显式添加 `%ex{full}`；异常消息可能包含宿主应用的输入。显式指定配置文件可避免多个 JAR 含有同名配置时受 classpath 顺序影响。
 
 更换后端时，从 CwaFX 依赖中排除 `org.apache.logging.log4j` 下的 `log4j-core` 和 `log4j-slf4j2-impl`，再添加应用使用的 SLF4J 2 provider。Gradle Kotlin DSL 示例使用 Logback。
 

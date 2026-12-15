@@ -52,26 +52,18 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
         List<Method> serializers = context.getClasses().getMethods(clazz, Serializer.class);
 
         if (serializers.size() > 1) {
-            IllegalStateException e = new IllegalStateException("Multiple @Serializer methods found in " + clazz);
-            log.error(e.getMessage(), e);
-            throw e;
+            throw new IllegalStateException("Multiple @Serializer methods found in " + clazz);
         }
 
         if (!serializers.isEmpty()) {
             Method serializer = serializers.getFirst();
 
             if (serializer.getParameterCount() != 0) {
-                IllegalStateException e = new IllegalStateException(
-                    "@Serializer method " + serializer + " must accept no parameters");
-                log.error(e.getMessage(), e);
-                throw e;
+                throw new IllegalStateException("@Serializer method " + serializer + " must accept no parameters");
             }
 
             if (serializer.getReturnType() != JSONObject.class) {
-                IllegalStateException e = new IllegalStateException(
-                    "@Serializer method " + serializer + " must return JSONObject");
-                log.error(e.getMessage(), e);
-                throw e;
+                throw new IllegalStateException("@Serializer method " + serializer + " must return JSONObject");
             }
 
             try {
