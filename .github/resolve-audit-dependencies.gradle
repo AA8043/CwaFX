@@ -1,0 +1,17 @@
+gradle.projectsEvaluated {
+    gradle.rootProject.subprojects.each { project ->
+        def configurations = project.configurations.matching {
+            it.name in ['compileClasspath', 'runtimeClasspath', 'annotationProcessor',
+                        'testCompileClasspath', 'testRuntimeClasspath', 'testAnnotationProcessor']
+        }
+        def lockfile = project.layout.buildDirectory.file('dependency-audit/gradle.lockfile').get().asFile
+        project.dependencyLocking.lockFile = lockfile
+        configurations.each { it.resolutionStrategy.activateDependencyLocking() }
+        project.tasks.register('resolveAuditDependencies') {
+            doLast {
+                lockfile.parentFile.mkdirs()
+                configurations.each { it.resolve() }
+            }
+        }
+    }
+}

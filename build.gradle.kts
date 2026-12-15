@@ -65,8 +65,13 @@ subprojects {
         add("testImplementation", "org.junit.jupiter:junit-jupiter")
         add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher")
 
-        add("compileOnly", "com.google.auto.service:auto-service:1.1.1")
+        add("compileOnly", "com.google.auto.service:auto-service-annotations:1.1.1")
         add("annotationProcessor", "com.google.auto.service:auto-service:1.1.1")
+        constraints {
+            add("annotationProcessor", "com.google.guava:guava:33.7.2-jre") {
+                because("GHSA-xxph-c9ww-hj94 affects the version transitively used by AutoService")
+            }
+        }
     }
 
     tasks.withType<Test>().configureEach {

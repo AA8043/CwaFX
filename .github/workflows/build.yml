@@ -2,6 +2,8 @@ name: Build
 
 on:
   pull_request:
+  schedule:
+    - cron: '20 5 * * 1'
 
 permissions:
   contents: read
@@ -16,6 +18,7 @@ jobs:
 
   build:
     name: ${{ matrix.os }} JDK 25 build
+    if: github.event_name != 'schedule'
     needs: wrapper
     strategy:
       fail-fast: false
@@ -46,3 +49,24 @@ jobs:
             cat "$RUNNER_TEMP/xfwm4.log"
             exit 1
           '
+
+  dependency-audit:
+    name: Scan resolved dependencies
+    needs: wrapper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - run: ./gradlew --init-script .github/resolve-audit-dependencies.gradle resolveAuditDependencies --write-locks --console=plain
+      - name: Scan Gradle lockfiles with OSV-Scanner
+        run: |
+          scanner="$RUNNER_TEMP/osv-scanner"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 -o "$scanner"
+          printf '%s  %s\n' fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 "$scanner" | sha256sum --check
+          chmod +x "$scanner"
+          "$scanner" scan source -r core/build/dependency-audit annotation-processor/build/dependency-audit
