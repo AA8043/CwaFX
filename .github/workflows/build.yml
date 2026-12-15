@@ -7,9 +7,21 @@ permissions:
   contents: read
 
 jobs:
+  wrapper:
+    name: Validate Gradle Wrapper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@v4
+
   build:
-    name: Windows JDK 25 build
-    runs-on: windows-latest
+    name: ${{ matrix.os }} JDK 25 build
+    needs: wrapper
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,4 +29,20 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - run: .\gradlew.bat build --console=plain
+      - if: runner.os == 'Windows'
+        run: .\gradlew.bat build --console=plain
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xfwm4 x11-utils libgtk-3-0t64
+          xvfb-run -a -s '-screen 0 1280x1024x24' bash -e -c '
+            xfwm4 --compositor=off > "$RUNNER_TEMP/xfwm4.log" 2>&1 &
+            for attempt in {1..50}; do
+              if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; then
+                exec ./gradlew build --console=plain
+              fi
+              sleep 0.1
+            done
+            cat "$RUNNER_TEMP/xfwm4.log"
+            exit 1
+          '

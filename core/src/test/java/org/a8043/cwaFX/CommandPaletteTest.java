@@ -33,7 +33,7 @@ import static org.a8043.cwaFX.CommandTestSupport.*;
 import static org.a8043.cwaFX.commands.CommandParameter.Type.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-@Timeout(20)
+@Timeout(45)
 class CommandPaletteTest {
     @TempDir Path directory;
     @BeforeAll static void setup() throws Exception { startToolkit(); }

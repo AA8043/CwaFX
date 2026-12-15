@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.a8043.cwaFX.CommandTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-@Timeout(20)
+@Timeout(45)
 class KeyMappingsEditorTest {
     @TempDir Path directory;
     @BeforeAll static void setup() throws Exception { startToolkit(); }

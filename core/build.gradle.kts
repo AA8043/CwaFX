@@ -85,5 +85,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    maxParallelForks = 1
     systemProperty("cwafx.test.classpath", classpath.asPath)
 }

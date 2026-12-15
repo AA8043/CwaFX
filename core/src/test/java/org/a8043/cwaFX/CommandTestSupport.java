@@ -56,7 +56,7 @@ final class CommandTestSupport {
         if (Platform.isFxApplicationThread()) return work.call();
         FutureTask<T> task = new FutureTask<>(work);
         Platform.runLater(task);
-        return task.get(10, TimeUnit.SECONDS);
+        return task.get(25, TimeUnit.SECONDS);
     }
 
     static <T> T await(CompletionStage<T> result) throws Exception {
