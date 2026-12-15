@@ -105,7 +105,8 @@ class StartupProgressTest {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         String classpath = directory + File.pathSeparator + System.getProperty("cwafx.test.classpath");
         Process application = new ProcessBuilder(java.toString(), "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-            "-Duser.language=de", "-Duser.country=DE", "-cp", classpath, StartupApplication.class.getName(), mode)
+            "-Duser.home=" + directory, "-Duser.language=de", "-Duser.country=DE", "-cp", classpath,
+            StartupApplication.class.getName(), mode)
             .directory(directory.toFile())
             .redirectOutput(stdout.toFile())
             .redirectError(stderr.toFile())

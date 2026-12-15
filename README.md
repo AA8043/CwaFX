@@ -70,6 +70,8 @@ dependencies {
 `defaultLanguage` 使用 BCP 47 语言标签（如 `zh-CN`、`en-US`）；语言资源文件仍使用下划线命名（如
 `messages_zh_CN.properties`）。省略该字段时使用 JVM 默认语言。
 
+省略 `settingsBaseDir` 时，设置保存到 `~/.cwafx/app-<入口类全名>`。从旧版本升级时，请在启动前迁移工作目录中的设置、`keyMappings.json` 和 `windowStatus.json`，或在 `app.json` 中显式指定原来的私有目录。详见[设置持久化](docs/configuration-and-i18n.md#设置持久化)。
+
 准备一个位于业务包根部的启动类：
 
 ```java

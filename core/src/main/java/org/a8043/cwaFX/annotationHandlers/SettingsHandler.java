@@ -17,7 +17,6 @@ import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.Event;
 import org.a8043.cwaFX.events.InitEvent;
 
-import java.io.File;
 import java.lang.reflect.*;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -32,9 +31,8 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
     public void onEvent(Class<?> clazz, Settings annotation, Event event, AppContext context) {
         if (event instanceof InitEvent e && e.getSequence() == 1) {
             ConfigurationFile configuration = configurationFile(context, annotation);
-            File file = configuration.checkedFile();
             Object bean = context.getBean(clazz, "");
-            JSONObject json = JsonFileStore.readIfValid(file, context.getCwaFX(), clazz);
+            JSONObject json = JsonFileStore.readConfigurationIfValid(configuration, context.getCwaFX(), clazz);
             if (json != null) {
                 applySettings(json, bean, configuration, clazz, context);
             }
@@ -47,7 +45,7 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
     }
 
     private static ConfigurationFile configurationFile(AppContext context, Settings annotation) {
-        return new ConfigurationFile(context.getCwaFX().getConfig().getSettingsBaseDir(), annotation.value());
+        return context.getCwaFX().getConfig().configurationFile(annotation.value());
     }
 
     private static JSONObject serializeSettings(Object bean, Class<?> clazz, AppContext context) {
@@ -109,7 +107,7 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
             if (failure instanceof Error error) {
                 throw error;
             }
-            JsonFileStore.reportCorruption(configuration.checkedFile(), context.getCwaFX(), clazz, failure);
+            JsonFileStore.reportConfigurationCorruption(configuration, context.getCwaFX(), clazz, failure);
             log.warn("Ignoring invalid settings for {}", clazz.getName(), failure);
             return;
         } catch (IllegalAccessException exception) {

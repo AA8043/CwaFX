@@ -113,7 +113,10 @@ public final class ShutdownApplication {
             await(waiting);
             assertThrows(TimeoutException.class, () -> reader.get(200, TimeUnit.MILLISECONDS));
 
-            if (exitMode.equals("write-failure")) Files.createDirectory(Path.of("options.json"));
+            if (exitMode.equals("write-failure")) {
+                Path settings = app.getConfig().getSettingsBaseDir().toPath();
+                Files.createDirectories(settings.resolve("options.json"));
+            }
             if (exitMode.equals("last-window")) Platform.runLater(() -> window.getStage().hide());
             else CwaPlatform.exit();
 

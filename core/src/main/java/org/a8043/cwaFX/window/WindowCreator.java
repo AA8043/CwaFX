@@ -37,16 +37,15 @@ public class WindowCreator {
     public WindowCreator(AppContext context) {
         this.context = context;
 
-        ConfigurationFile configuration = new ConfigurationFile(context.getCwaFX().getConfig().getSettingsBaseDir(),
-            "windowStatus.json");
-        JSONObject loaded = JsonFileStore.read(configuration.checkedFile(), context.getCwaFX(), WindowStatus.class);
+        ConfigurationFile configuration = context.getCwaFX().getConfig().configurationFile("windowStatus.json");
+        JSONObject loaded = JsonFileStore.readConfiguration(configuration, context.getCwaFX(), WindowStatus.class);
         try {
             for (String name : loaded.keySet()) {
                 if (loaded.getJSONObject(name) == null) throw new IllegalArgumentException("Invalid window status: " + name);
                 loaded.getJSONObject(name).toBean(WindowStatus.class);
             }
         } catch (RuntimeException failure) {
-            JsonFileStore.reportCorruption(configuration.checkedFile(), context.getCwaFX(), WindowStatus.class, failure);
+            JsonFileStore.reportConfigurationCorruption(configuration, context.getCwaFX(), WindowStatus.class, failure);
             loaded = new JSONObject();
         }
         statusJson = loaded;

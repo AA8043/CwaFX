@@ -27,9 +27,11 @@ public class AppConfig {
      */
     private int taskQueueCapacity = 256;
     /**
-     * Base directory for settings, key mappings and window placement; defaults to {@code .}.
+     * Base directory for settings, key mappings and window placement.
      */
-    private File settingsBaseDir = new File(".");
+    private File settingsBaseDir;
+    /** Requires secure directory handles for I/O in a shared, pre-existing directory. */
+    private boolean sharedSettingsDirectory;
     /**
      * Whether shutdown interrupts workers and cancels tracked tasks; defaults to {@code true}.
      */
@@ -38,4 +40,17 @@ public class AppConfig {
      * Whether unreadable or invalid configuration files are copied to timestamped backups; defaults to {@code true}.
      */
     private boolean backupCorruptSettings = true;
+
+    public AppConfig() {
+        this(AppConfig.class);
+    }
+
+    AppConfig(Class<?> entryClass) {
+        settingsBaseDir = new File(System.getProperty("user.home"), ".cwafx/app-" + entryClass.getName());
+    }
+
+    /** Selects a file within this application's configuration boundary. */
+    public ConfigurationFile configurationFile(String name) {
+        return new ConfigurationFile(settingsBaseDir, name, sharedSettingsDirectory);
+    }
 }

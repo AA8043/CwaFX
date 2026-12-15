@@ -9,7 +9,8 @@
 | `defaultLanguage`    | 字符串 | JVM 默认语言 | 启动时使用的 `Locale`，例如 `zh-CN` |
 | `taskThreadPoolSize` | 整数   | `2`          | `Tasks` 固定线程池大小              |
 | `taskQueueCapacity`  | 正整数 | `256`        | 后台任务等待队列的容量 |
-| `settingsBaseDir`    | 路径   | `.`          | 设置文件的基础目录，支持 `~`        |
+| `settingsBaseDir`    | 路径   | `~/.cwafx/app-<入口类全名>` | 设置文件的基础目录，支持 `~` |
+| `sharedSettingsDirectory` | 布尔值 | `false` | 使用安全目录句柄访问预建的共享配置目录 |
 | `cancelTasksOnShutdown` | 布尔值 | `true` | 关闭任务服务时中断线程池并取消跟踪中的任务；`false` 时让已提交任务继续执行 |
 
 `defaultLanguage` 传给 `Locale.forLanguageTag`，必须使用 BCP 47 标签，如 `zh-CN`、`en-US`。
@@ -101,6 +102,12 @@ public class UserSettings {
 实际文件位于 `settingsBaseDir/settings.json`。首次运行且文件不存在时使用字段默认值。
 
 `@Settings` 接受相对于 `settingsBaseDir` 的文件路径，可包含普通子目录。目录内的符号链接和 Windows 目录联接会被拒绝。已有的目录内文件继续沿用原路径。升级前如有文件保存在目录外，请先将文件移入 `settingsBaseDir`，再将注解改为相对路径。
+
+从旧版本升级且原先省略了 `settingsBaseDir` 时，请在启动前将工作目录中的 `@Settings` 文件、`keyMappings.json` 和 `windowStatus.json` 复制到 `~/.cwafx/app-<入口类全名>`，并保留相对路径。也可以显式将 `settingsBaseDir` 指向原目录。嵌套入口类使用 JVM 类名，例如 `com.example.Outer$App`。
+
+普通模式要求宿主确保配置目录及其上级路径只能由可信主体修改。在 POSIX 上，配置目录及其子目录须归应用用户所有，且只允许所有者写入。框架新建的目录及文件分别使用 `0700` 和 `0600`。Windows 上使用宿主目录继承的 ACL，宿主应选择仅受信任用户可修改的目录。
+
+共享部署可显式启用 `sharedSettingsDirectory`。请提前创建配置根目录和所需子目录，使用无符号链接的实际路径。框架通过打开的目录句柄读写文件，文件系统须支持 `SecureDirectoryStream` 及同目录原子替换。读写路径不满足这些条件时应用会报告错误。共享目录中的文件内容仍应由可信写入方管理。新建文件在 POSIX 上归应用账户所有，权限为 `0600`。
 
 应用停止时，框架在 JavaFX 线程采集设置、快捷键和窗口配置。JavaFX 退出后，启动线程写入这些快照，并在所有写入尝试结束后报告失败。
 

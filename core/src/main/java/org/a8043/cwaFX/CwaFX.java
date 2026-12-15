@@ -79,7 +79,7 @@ public class CwaFX {
      * Configuration populated from {@code /app.json} during startup.
      */
     @Getter
-    private final AppConfig config = new AppConfig();
+    private final AppConfig config;
     @Getter(AccessLevel.PACKAGE)
     private volatile StartupProgressReporter startupProgress;
     @Getter(AccessLevel.PACKAGE)
@@ -99,7 +99,7 @@ public class CwaFX {
 
     private record ConfigurationWrite(ConfigurationFile file, String json) {
         void write() {
-            JsonFileStore.write(file.checkedFile(), json);
+            JsonFileStore.writeConfiguration(file, json);
         }
     }
 
@@ -118,6 +118,7 @@ public class CwaFX {
      */
     public CwaFX(Class<?> clazz, String[] args) {
         this.clazz = clazz;
+        config = new AppConfig(clazz);
         context = new AppContext(this, args);
         CwaPlatform.setCwa(this);
     }

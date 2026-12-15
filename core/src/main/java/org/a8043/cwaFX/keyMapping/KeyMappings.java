@@ -25,12 +25,12 @@ public class KeyMappings {
     private final JSONObject json;
 
     public KeyMappings(CwaFX cwaFX) {
-        ConfigurationFile configuration = new ConfigurationFile(cwaFX.getConfig().getSettingsBaseDir(), "keyMappings.json");
-        JSONObject loaded = JsonFileStore.read(configuration.checkedFile(), cwaFX, KeyMapping.class);
+        ConfigurationFile configuration = cwaFX.getConfig().configurationFile("keyMappings.json");
+        JSONObject loaded = JsonFileStore.readConfiguration(configuration, cwaFX, KeyMapping.class);
         try {
             for (String name : loaded.keySet()) decode(loaded.getStr(name));
         } catch (RuntimeException failure) {
-            JsonFileStore.reportCorruption(configuration.checkedFile(), cwaFX, KeyMapping.class, failure);
+            JsonFileStore.reportConfigurationCorruption(configuration, cwaFX, KeyMapping.class, failure);
             loaded = new JSONObject();
         }
         json = loaded;

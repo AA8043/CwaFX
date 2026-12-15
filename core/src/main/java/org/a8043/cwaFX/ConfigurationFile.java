@@ -13,10 +13,16 @@ import java.util.Objects;
 public final class ConfigurationFile {
     private final Path base;
     private final Path relative;
+    private final boolean shared;
 
     public ConfigurationFile(File baseDirectory, String name) {
+        this(baseDirectory, name, false);
+    }
+
+    ConfigurationFile(File baseDirectory, String name, boolean shared) {
         base = Objects.requireNonNull(baseDirectory).toPath().toAbsolutePath().normalize();
         relative = relativePath(name);
+        this.shared = shared;
     }
 
     /** Validates the portable path syntax used by settings annotations. */
@@ -42,9 +48,17 @@ public final class ConfigurationFile {
         return new IllegalArgumentException("Configuration path must name a file relative to settingsBaseDir: " + name);
     }
 
+    File file() {
+        return base.resolve(relative).toFile();
+    }
+
+    ConfigurationIo io() {
+        return new ConfigurationIo(base, relative, shared);
+    }
+
     /**
-     * Checks each existing path component before an I/O operation. The configured base may itself
-     * resolve through a link. Descendants must be ordinary directories or the regular target file.
+     * Checks existing path components and returns the display path. The result does not retain
+     * the configuration directory handles used by the framework's I/O methods.
      */
     public File checkedFile() {
         Path target = base.resolve(relative);

@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Instant;
@@ -15,6 +16,57 @@ import java.time.Instant;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JsonFileStore {
+    /** Reads configuration relative to the application's directory. Missing files are empty. */
+    public static JSONObject readConfiguration(ConfigurationFile file, CwaFX cwaFX, Class<?> configurationType) {
+        JSONObject value = readConfigurationIfValid(file, cwaFX, configurationType);
+        return value == null ? new JSONObject() : value;
+    }
+
+    /** Returns {@code null} for a missing file or a read or JSON parse failure. */
+    public static JSONObject readConfigurationIfValid(ConfigurationFile file, CwaFX cwaFX, Class<?> configurationType) {
+        byte[] bytes = null;
+        try {
+            bytes = file.io().read();
+            return new JSONObject(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
+        } catch (NoSuchFileException missing) {
+            return null;
+        } catch (ConfigurationIo.RejectedPath rejected) {
+            throw new IllegalStateException("Cannot use configuration path " + file.file() + ": " + rejected.getMessage(), rejected);
+        } catch (RuntimeException | IOException failure) {
+            reportConfigurationCorruption(file, cwaFX, configurationType, failure, bytes);
+            return null;
+        }
+    }
+
+    /** Reports invalid settings data and optionally backs up the file through the same directory boundary. */
+    public static void reportConfigurationCorruption(ConfigurationFile file, CwaFX cwaFX, Class<?> configurationType,
+                                                     Throwable failure) {
+        reportConfigurationCorruption(file, cwaFX, configurationType, failure, null);
+    }
+
+    private static void reportConfigurationCorruption(ConfigurationFile file, CwaFX cwaFX, Class<?> configurationType,
+                                                      Throwable failure, byte[] bytes) {
+        boolean backupCreated = false;
+        if (cwaFX.getConfig().isBackupCorruptSettings()) {
+            try {
+                ConfigurationIo io = file.io();
+                io.backup(bytes == null ? io.read() : bytes, ".corrupt-" + Instant.now().toEpochMilli());
+                backupCreated = true;
+            } catch (IOException backupFailure) {
+                failure.addSuppressed(backupFailure);
+            }
+        }
+        cwaFX.publishUserEvent(new ConfigurationCorruptedEvent(file.file(), configurationType, failure, backupCreated));
+    }
+
+    static void writeConfiguration(ConfigurationFile file, String contents) {
+        try {
+            file.io().replace(contents.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException failure) {
+            throw new IllegalStateException("Unable to write configuration " + file.file() + ": " + failure.getMessage(), failure);
+        }
+    }
+
     /**
      * Reads a JSON object. Missing files return an empty object. Read or parse failures
      * are reported through the application, then also return an empty object.

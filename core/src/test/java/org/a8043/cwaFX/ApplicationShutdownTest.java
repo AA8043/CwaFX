@@ -22,7 +22,7 @@ class ApplicationShutdownTest {
         Path log = directory.resolve("application.log");
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Process application = new ProcessBuilder(java.toString(), "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-            "-cp", System.getProperty("cwafx.test.classpath"),
+            "-Duser.home=" + directory, "-cp", System.getProperty("cwafx.test.classpath"),
             ShutdownApplication.class.getName(), exitMode)
             .directory(directory.toFile())
             .redirectErrorStream(true)
@@ -31,15 +31,16 @@ class ApplicationShutdownTest {
         try {
             assertTrue(application.waitFor(30, TimeUnit.SECONDS), () -> diagnostics(log));
             assertEquals(0, application.exitValue(), () -> diagnostics(log));
+            Path settings = directory.resolve(".cwafx/app-" + ShutdownApplication.class.getName());
             if (exitMode.equals("write-failure")) {
-                assertTrue(diagnostics(log).contains("Cannot use configuration path"), () -> diagnostics(log));
+                assertTrue(diagnostics(log).contains("Expected an ordinary configuration file"), () -> diagnostics(log));
             } else {
-                JSONObject options = new JSONObject(Files.readString(directory.resolve("options.json")));
+                JSONObject options = new JSONObject(Files.readString(settings.resolve("options.json")));
                 assertEquals("persisted before shutdown", options.getStr("value"));
             }
-            JSONObject windowStatus = new JSONObject(Files.readString(directory.resolve("windowStatus.json")));
+            JSONObject windowStatus = new JSONObject(Files.readString(settings.resolve("windowStatus.json")));
             assertNotNull(windowStatus.getJSONObject("main"));
-            assertTrue(Files.isRegularFile(directory.resolve("keyMappings.json")));
+            assertTrue(Files.isRegularFile(settings.resolve("keyMappings.json")));
         } finally {
             if (application.isAlive()) {
                 application.destroyForcibly();
