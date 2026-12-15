@@ -5,8 +5,8 @@ import javafx.beans.property.ReadOnlyLongProperty;
 import javafx.beans.property.ReadOnlyLongWrapper;
 import javafx.concurrent.Task;
 import lombok.extern.slf4j.Slf4j;
+import org.a8043.cwaFX.AppContext;
 import org.a8043.cwaFX.CwaFX;
-import org.a8043.cwaFX.CwaPlatform;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.tasks.Tasks;
 
@@ -22,6 +22,8 @@ import java.util.concurrent.CompletionStage;
 @Slf4j
 public final class CommandRegistry implements AutoCloseable {
     private final Tasks tasks;
+    private final AppContext context;
+    private final CwaFX.EventSubscription destroySubscription;
     private final Object lock = new Object();
     private final Map<String, CommandDefinition> definitions = new LinkedHashMap<>();
     private final Map<String, Invocation> running = new HashMap<>();
@@ -31,9 +33,12 @@ public final class CommandRegistry implements AutoCloseable {
 
     public CommandRegistry(CwaFX app, Tasks tasks) {
         this.tasks = Objects.requireNonNull(tasks, "Tasks");
-        Objects.requireNonNull(app, "Application").addOnEvent(event -> {
-            if (event instanceof DestroyEvent) close();
-        });
+        context = Objects.requireNonNull(app, "Application").getContext();
+        synchronized (lock) {
+            destroySubscription = app.subscribeOnEvent(event -> {
+                if (event instanceof DestroyEvent) close();
+            });
+        }
     }
 
     public void register(CommandDefinition definition) {
@@ -112,18 +117,16 @@ public final class CommandRegistry implements AutoCloseable {
                 pending.remove(result);
             }
         });
-        try { CwaPlatform.runOnFxThread(() -> {
+        this.context.dispatchOnFxThread(() -> {
             try { begin(id, snapshot, context, result); }
             catch (Throwable failure) {
                 log.error("Unable to invoke command: {}", id, failure);
                 result.complete(CommandResult.of(CommandResult.Code.FAILED));
                 if (failure instanceof Error error) throw error;
             }
-        }); }
-        catch (RuntimeException failure) {
-            log.debug("Unable to dispatch command: {}", id, failure);
-            result.complete(CommandResult.of(CommandResult.Code.CLOSED));
-        }
+        }).whenComplete((_, failure) -> {
+            if (failure != null) result.complete(CommandResult.of(CommandResult.Code.CLOSED));
+        });
         return result.minimalCompletionStage();
     }
 
@@ -217,8 +220,10 @@ public final class CommandRegistry implements AutoCloseable {
     }
 
     private void finish(Invocation invocation, CommandResult result) {
-        synchronized (lock) { running.remove(invocation.id, invocation); }
-        invocation.result.complete(result);
+        synchronized (lock) {
+            if (!running.remove(invocation.id, invocation)) return;
+        }
+        invocation.result.complete(context.isFxStopping() ? CommandResult.of(CommandResult.Code.CLOSED) : result);
         refresh();
     }
 
@@ -233,9 +238,9 @@ public final class CommandRegistry implements AutoCloseable {
             pending.clear();
             running.clear();
         }
+        destroySubscription.close();
         unfinished.forEach(result -> result.complete(CommandResult.of(CommandResult.Code.CLOSED)));
-        try { CwaPlatform.runOnFxThread(this::refresh); }
-        catch (IllegalStateException ignored) { /* Toolkit already stopped. */ }
+        context.cleanUpOnFxThread(this::refresh);
     }
 
     private static boolean invalidWindow(CommandContext context) {

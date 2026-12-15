@@ -183,11 +183,41 @@ class CommandRegistryTest {
                 return created;
             });
             assertEquals(UNAVAILABLE, await(fixture.registry().execute("window", Map.of(), new CommandContext(window))).getCode());
-            CwaPlatform.markFxUnavailable();
-            try {
-                assertEquals(CLOSED, await(fixture.registry().execute("window", Map.of())).getCode());
-            }
-            finally { CwaPlatform.markFxAvailable(); }
+            onFx(() -> {
+                fixture.app().stopApplication();
+                return null;
+            });
+            assertEquals(CLOSED, await(fixture.registry().execute("window", Map.of())).getCode());
+        }
+    }
+
+    @Test void stoppingOneApplicationRejectsItsQueuedCommandAndLeavesTheOtherRunning() throws Exception {
+        try (var first = fixture(directory.resolve("first")); var second = fixture(directory.resolve("second"))) {
+            onFx(() -> {
+                first.registry().register(CommandDefinition.builder("run", "First").handler((_, _) -> fail()));
+                second.registry().register(CommandDefinition.builder("run", "Second").background().handler((_, _) -> "second"));
+                return null;
+            });
+            CountDownLatch stopping = new CountDownLatch(1);
+            CountDownLatch submitted = new CountDownLatch(1);
+            CompletableFuture<Void> stopped = new CompletableFuture<>();
+            Platform.runLater(() -> {
+                stopping.countDown();
+                try {
+                    assertTrue(submitted.await(5, TimeUnit.SECONDS));
+                    first.app().stopApplication();
+                    stopped.complete(null);
+                } catch (Throwable failure) {
+                    stopped.completeExceptionally(failure);
+                }
+            });
+            assertTrue(stopping.await(5, TimeUnit.SECONDS));
+            var rejected = first.registry().execute("run", Map.of());
+            var accepted = second.registry().execute("run", Map.of());
+            submitted.countDown();
+            stopped.get(5, TimeUnit.SECONDS);
+            assertEquals(CLOSED, await(rejected).getCode());
+            assertEquals(SUCCESS, await(accepted).getCode());
         }
     }
 
