@@ -4,9 +4,6 @@ import javafx.application.Platform;
 import lombok.Getter;
 
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -14,13 +11,11 @@ import java.util.function.Supplier;
  */
 @Getter
 public class CwaPlatform {
-    private static CwaFX cwa;
-    private static AppContext context;
+    private static volatile CwaFX cwa;
     private static volatile boolean fxAvailable;
 
     static void setCwa(CwaFX cwa) {
         CwaPlatform.cwa = cwa;
-        context = cwa.getContext();
         fxAvailable = false;
     }
 
@@ -57,7 +52,7 @@ public class CwaPlatform {
      * @return the cached or newly created bean
      */
     public static <T> T getBean(String name, Class<T> clazz, Object... args) {
-        return context.getBean(clazz, name, args);
+        return cwa.getContext().getBean(clazz, name, args);
     }
 
     /**
@@ -89,47 +84,15 @@ public class CwaPlatform {
      * @throws RuntimeException if the callback fails or waiting is interrupted
      */
     public static <R> R runOnFxThread(Supplier<R> task) {
-        return runOnFxThread(cwa, task, true);
-    }
-
-    static <R> R runOnFxThread(CwaFX activeApp, Supplier<R> task, boolean requireAvailable) {
         if (Platform.isFxApplicationThread()) {
             AppContext.checkCancellation();
             return task.get();
         }
-        if ((requireAvailable && !fxAvailable) || (activeApp != null && activeApp.getFxStopping().isDone())) {
+        CwaFX activeApp = cwa;
+        if (!fxAvailable || activeApp == null) {
             throw new IllegalStateException("The JavaFX application is not running.");
         }
-        CompletableFuture<R> result = new CompletableFuture<>();
-        AtomicBoolean queued = new AtomicBoolean(true);
-        Supplier<R> invocation = AppContext.carryLifecycle(task);
-        try {
-            Platform.runLater(() -> {
-                if ((activeApp != null && activeApp.getFxStopping().isDone()) || !queued.compareAndSet(true, false)) return;
-                try {
-                    result.complete(invocation.get());
-                } catch (Throwable throwable) {
-                    result.completeExceptionally(throwable);
-                }
-            });
-        } catch (IllegalStateException exception) {
-            throw new IllegalStateException("Unable to schedule work on the JavaFX application thread", exception);
-        }
-        try {
-            if (activeApp == null) return result.get();
-            CompletableFuture.anyOf(result, activeApp.getFxStopping()).get();
-            if (!result.isDone()) throw new IllegalStateException("JavaFX is stopping before the queued task ran.");
-            return result.get();
-        } catch (InterruptedException exception) {
-            queued.set(false);
-            Thread.currentThread().interrupt();
-            throw new RuntimeException("Interrupted while waiting for the JavaFX application thread", exception);
-        } catch (ExecutionException exception) {
-            Throwable cause = exception.getCause();
-            if (cause instanceof RuntimeException runtimeException) throw runtimeException;
-            if (cause instanceof Error error) throw error;
-            throw new RuntimeException(cause);
-        }
+        return activeApp.getContext().runOnFxThread(task);
     }
 
     /**

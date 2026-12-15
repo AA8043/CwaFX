@@ -20,6 +20,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -530,7 +531,34 @@ public class AppContext {
      * @return the action result
      */
     public <T> T runOnFxThread(Supplier<T> action) {
-        return CwaPlatform.runOnFxThread(cwaFX, action, !cwaFX.isFxStartupPending());
+        if (Platform.isFxApplicationThread()) {
+            checkCancellation();
+            return action.get();
+        }
+        return cwaFX.getFxDispatcher().call(action);
+    }
+
+    /** Runs a service action on FX and rejects it if this application is stopping. */
+    public <T> T callOnFxThread(Supplier<T> action) {
+        return cwaFX.getFxDispatcher().call(action);
+    }
+
+    /** Runs a detached action on FX. The stage fails if shutdown prevents it from running. */
+    public CompletionStage<Void> dispatchOnFxThread(Runnable action) {
+        return cwaFX.getFxDispatcher().<Void>submit(() -> {
+            action.run();
+            return null;
+        }).minimalCompletionStage();
+    }
+
+    /** Schedules service cleanup on FX, including during application destruction. */
+    public void cleanUpOnFxThread(Runnable action) {
+        cwaFX.getFxDispatcher().cleanup(action);
+    }
+
+    /** Whether this application has stopped accepting FX work. */
+    public boolean isFxStopping() {
+        return cwaFX.getFxDispatcher().isStopping();
     }
 
     /**

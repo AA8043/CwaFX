@@ -27,7 +27,6 @@ import java.io.File;
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -85,10 +84,12 @@ public class CwaFX {
     @Getter(AccessLevel.PACKAGE)
     private final CountDownLatch fxLoadLatch = new CountDownLatch(1);
     private final AtomicReference<Throwable> fxLoadFailure = new AtomicReference<>();
-    private final CompletableFuture<Void> fxStopping = new CompletableFuture<>();
+    @Getter(AccessLevel.PACKAGE)
+    private final FxDispatcher fxDispatcher = new FxDispatcher();
+    private volatile boolean dispatchingDestroy;
     private List<ConfigurationWrite> collectingWrites;
     private volatile List<ConfigurationWrite> shutdownWrites = List.of();
-    private final List<Consumer<Event>> onEventList = new CopyOnWriteArrayList<>();
+    private final List<FrameworkListener> onEventList = new CopyOnWriteArrayList<>();
     private final Map<Class<?>, List<AnnotationCallback>> eventCallbacks = new HashMap<>();
     private long indexedRevision = -1;
     private final Object userEventMonitor = new Object();
@@ -268,7 +269,10 @@ public class CwaFX {
         for (AnnotationCallback callback : callbacksFor(event.getClass())) {
             runEventCallback(destroying, failures, () -> callback.invoke(event, context));
         }
-        onEventList.forEach(callback -> runEventCallback(destroying, failures, () -> callback.accept(event)));
+        onEventList.forEach(listener -> runEventCallback(destroying, failures, () -> listener.accept(event)));
+        if (destroying && dispatchingDestroy) {
+            fxDispatcher.finishCleanup().forEach(cleanup -> runEventCallback(true, failures, cleanup));
+        }
 
         if (event instanceof InitEvent init && init.getSequence() == 2) {
             context.assertNoPendingInjections();
@@ -336,6 +340,7 @@ public class CwaFX {
     void signalFxLoadFailure(Throwable throwable) {
         fxLoadFailure.compareAndSet(null, throwable);
         CwaPlatform.markFxUnavailable();
+        fxDispatcher.stop();
         fxLoadLatch.countDown();
     }
 
@@ -347,19 +352,18 @@ public class CwaFX {
         return fxLoadLatch.getCount() != 0;
     }
 
-    CompletableFuture<Void> getFxStopping() {
-        return fxStopping;
-    }
-
     void stopApplication() {
         context.shutdown(() -> {
             closeUserEvents();
             CwaPlatform.markFxUnavailable();
-            fxStopping.complete(null);
+            dispatchingDestroy = true;
             collectingWrites = new ArrayList<>();
             try {
+                fxDispatcher.stop();
                 dispatchEvent(new DestroyEvent());
             } finally {
+                dispatchingDestroy = false;
+                onEventList.forEach(FrameworkListener::close);
                 shutdownWrites = List.copyOf(collectingWrites);
                 collectingWrites = null;
             }
@@ -425,7 +429,39 @@ public class CwaFX {
      * @param onEvent the event listener
      */
     public void addOnEvent(Consumer<Event> onEvent) {
-        onEventList.add(onEvent);
+        subscribeOnEvent(onEvent);
+    }
+
+    /** Registers an independent subscription. Closing it prevents later notifications. */
+    public EventSubscription subscribeOnEvent(Consumer<Event> onEvent) {
+        FrameworkListener listener = new FrameworkListener(Objects.requireNonNull(onEvent));
+        onEventList.add(listener);
+        if (fxDispatcher.isStopping() && !dispatchingDestroy) listener.close();
+        return listener;
+    }
+
+    public interface EventSubscription extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    private final class FrameworkListener implements EventSubscription {
+        private volatile Consumer<Event> callback;
+
+        private FrameworkListener(Consumer<Event> callback) {
+            this.callback = callback;
+        }
+
+        private void accept(Event event) {
+            Consumer<Event> current = callback;
+            if (current != null) current.accept(event);
+        }
+
+        @Override
+        public void close() {
+            callback = null;
+            onEventList.remove(this);
+        }
     }
 
     static {
