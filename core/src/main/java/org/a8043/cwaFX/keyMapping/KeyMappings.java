@@ -26,7 +26,7 @@ public class KeyMappings {
     private volatile List<KeyMapping> snapshot = List.of();
 
     public KeyMappings(CwaFX cwaFX) {
-        ConfigurationFile configuration = cwaFX.getConfig().configurationFile("keyMappings.json");
+        ConfigurationFile configuration = cwaFX.getConfig().keyMappingsFile();
         JSONObject loaded = JsonFileStore.readConfiguration(configuration, cwaFX, KeyMapping.class);
         try {
             for (String name : loaded.keySet()) decode(loaded.getStr(name));

@@ -53,4 +53,14 @@ public class AppConfig {
     public ConfigurationFile configurationFile(String name) {
         return new ConfigurationFile(settingsBaseDir, name, sharedSettingsDirectory);
     }
+
+    /** Selects the framework's shortcut configuration file. */
+    public ConfigurationFile keyMappingsFile() {
+        return configurationFile("keyMappings.json");
+    }
+
+    /** Selects the framework's window placement configuration file. */
+    public ConfigurationFile windowStatusFile() {
+        return configurationFile("windowStatus.json");
+    }
 }

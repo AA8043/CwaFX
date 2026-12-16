@@ -76,6 +76,25 @@ final class ConfigurationIo {
         });
     }
 
+    boolean namesAlias(Path ancestor, Path first, Path second) throws IOException {
+        Path parent;
+        if (shared) {
+            if (!ancestor.startsWith(base)) throw rejected("Shared settings directory must already exist: " + base);
+            parent = ancestor;
+        } else {
+            parent = ancestor.startsWith(base) ? privateParent(ancestor, false) : ancestor.toRealPath();
+        }
+        String prefix = ".cwafx-" + UUID.randomUUID() + "-";
+        Path marker = first.resolveSibling(prefix + first);
+        Path alternate = second.resolveSibling(prefix + second);
+        return inDirectory(parent, marker, (directory, name) -> {
+            writeNew(directory, name, new byte[0]);
+            try (TemporaryFile cleanup = new TemporaryFile(directory, name)) {
+                return directory.exists(alternate);
+            }
+        });
+    }
+
     private void writeNew(Directory directory, Path name, byte[] bytes) throws IOException {
         SeekableByteChannel channel = directory.open(name, CREATE_FILE, fileAttributes());
         try (TemporaryFile cleanup = new TemporaryFile(directory, name)) {
@@ -96,19 +115,24 @@ final class ConfigurationIo {
     }
 
     private <T> T inDirectory(boolean create, FileOperation<T> action) throws IOException {
-        Path parent = shared ? base.resolve(relative).getParent() : privateParent(create);
+        Path parent = base.resolve(relative).getParent();
+        return inDirectory(shared ? parent : privateParent(parent, create), relative.getFileName(), action);
+    }
+
+    private <T> T inDirectory(Path parent, Path name, FileOperation<T> action) throws IOException {
         if (posix || shared) {
             try (DirectoryStream<Path> root = Files.newDirectoryStream(parent.getRoot())) {
                 if (root instanceof SecureDirectoryStream<Path> secure) {
-                    return inSecureDirectory(secure, parent, action);
+                    return inSecureDirectory(secure, parent, name, action);
                 }
             }
         }
         if (shared) throw rejected("Shared settings require secure directory handles: " + base);
-        return action.run(new Directory(parent, null), relative.getFileName());
+        return action.run(new Directory(parent, null), name);
     }
 
-    private <T> T inSecureDirectory(SecureDirectoryStream<Path> root, Path path, FileOperation<T> action) throws IOException {
+    private <T> T inSecureDirectory(SecureDirectoryStream<Path> root, Path path, Path name, FileOperation<T> action)
+        throws IOException {
         SecureDirectoryStream<Path> current = root;
         try {
             Path traversed = path.getRoot();
@@ -133,20 +157,19 @@ final class ConfigurationIo {
                 current = child;
                 if (previous != root) previous.close();
             }
-            return action.run(new Directory(path, current), relative.getFileName());
+            return action.run(new Directory(path, current), name);
         } finally {
             if (current != root) current.close();
         }
     }
 
-    private Path privateParent(boolean create) throws IOException {
+    private Path privateParent(Path targetParent, boolean create) throws IOException {
         FileAttribute<?>[] attributes = posix ? new FileAttribute<?>[]{DIRECTORY_MODE} : new FileAttribute<?>[0];
         if (create && Files.notExists(base, NOFOLLOW_LINKS)) Files.createDirectories(base, attributes);
         Path parent = base.toRealPath();
         requirePrivateDirectory(parent);
-        Path nested = relative.getParent();
-        if (nested != null) {
-            for (Path component : nested) {
+        if (!base.equals(targetParent)) {
+            for (Path component : base.relativize(targetParent)) {
                 parent = parent.resolve(component);
                 if (create) {
                     try {
@@ -196,12 +219,25 @@ final class ConfigurationIo {
     }
 
     private record Directory(Path path, SecureDirectoryStream<Path> secure) {
+        private BasicFileAttributes attributes(Path name) throws IOException {
+            return secure == null
+                ? Files.readAttributes(path.resolve(name), BasicFileAttributes.class, NOFOLLOW_LINKS)
+                : secure.getFileAttributeView(name, BasicFileAttributeView.class, NOFOLLOW_LINKS).readAttributes();
+        }
+
+        boolean exists(Path name) throws IOException {
+            try {
+                attributes(name);
+                return true;
+            } catch (NoSuchFileException missing) {
+                return false;
+            }
+        }
+
         void requireRegularOrMissing(Path name) throws IOException {
             try {
-                BasicFileAttributes attributes = secure == null
-                    ? Files.readAttributes(path.resolve(name), BasicFileAttributes.class, NOFOLLOW_LINKS)
-                    : secure.getFileAttributeView(name, BasicFileAttributeView.class, NOFOLLOW_LINKS).readAttributes();
-                if (!attributes.isRegularFile() || (secure == null && !path.resolve(name).toRealPath().equals(path.resolve(name)))) {
+                if (!attributes(name).isRegularFile()
+                    || (secure == null && !path.resolve(name).toRealPath().equals(path.resolve(name)))) {
                     throw rejected("Expected an ordinary configuration file: " + path.resolve(name));
                 }
             } catch (NoSuchFileException missing) {

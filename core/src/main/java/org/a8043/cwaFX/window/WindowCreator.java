@@ -37,7 +37,7 @@ public class WindowCreator {
     public WindowCreator(AppContext context) {
         this.context = context;
 
-        ConfigurationFile configuration = context.getCwaFX().getConfig().configurationFile("windowStatus.json");
+        ConfigurationFile configuration = context.getCwaFX().getConfig().windowStatusFile();
         JSONObject loaded = JsonFileStore.readConfiguration(configuration, context.getCwaFX(), WindowStatus.class);
         try {
             for (String name : loaded.keySet()) {

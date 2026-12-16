@@ -149,6 +149,11 @@ public class CwaFX {
         }
 
         reportStage(Stage.JAVAFX);
+        // Discover settings owners before constructing services that read configuration.
+        log.info("Scanning classes...");
+        Set<Class<?>> scannedClasses = ClassUtil.scanPackage(clazz.getPackageName());
+        ConfigurationFileOwners.validate(config, scannedClasses);
+
         context.addBean(new BeanKey(CwaFX.class, "CwaFX"), this);
         context.addBean(new BeanKey(AppContext.class, "AppContext"), context);
         context.addBean(new BeanKey(WindowCreator.class, "WindowCreator"), new WindowCreator(context));
@@ -187,8 +192,7 @@ public class CwaFX {
             context.addBean(new BeanKey(CommandRegistry.class, "CommandRegistry"), new CommandRegistry(this, tasks));
 
             reportStage(Stage.CLASS_SCAN);
-            log.info("Scanning classes...");
-            ClassUtil.scanPackage(clazz.getPackageName()).forEach(c ->
+            scannedClasses.forEach(c ->
                 context.getClasses().register(c, Arrays.asList(c.getAnnotations())));
 
             reportStage(Stage.BEAN_CREATION);
