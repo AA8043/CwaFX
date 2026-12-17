@@ -1,5 +1,6 @@
 package org.a8043.cwaFX;
 
+import cn.hutool.json.JSONObject;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
@@ -40,6 +41,18 @@ public class AppConfig {
      * Whether unreadable or invalid configuration files are copied to timestamped backups; defaults to {@code true}.
      */
     private boolean backupCorruptSettings = true;
+    /** {@return the system tray defaults for this application} */
+    @Setter(AccessLevel.NONE)
+    private SystemTrayConfig systemTray = new SystemTrayConfig(false, null, null);
+
+    /**
+     * Startup tray configuration.
+     *
+     * @param enabled whether to try registering the icon at startup
+     * @param icon the optional icon path relative to the classpath root
+     * @param tooltip the optional tooltip text
+     */
+    public record SystemTrayConfig(boolean enabled, String icon, String tooltip) { }
 
     public AppConfig() {
         this(AppConfig.class);
@@ -47,6 +60,14 @@ public class AppConfig {
 
     AppConfig(Class<?> entryClass) {
         settingsBaseDir = new File(System.getProperty("user.home"), ".cwafx/app-" + entryClass.getName());
+    }
+
+    void loadSystemTray(Object value) {
+        if (value instanceof JSONObject tray) {
+            systemTray = new SystemTrayConfig(Boolean.TRUE.equals(tray.get("enabled")),
+                tray.get("icon") instanceof String icon ? icon : null,
+                tray.get("tooltip") instanceof String tooltip ? tooltip : null);
+        }
     }
 
     /** Selects a file within this application's configuration boundary. */

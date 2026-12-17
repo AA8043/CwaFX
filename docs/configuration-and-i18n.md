@@ -16,6 +16,26 @@
 `defaultLanguage` 传给 `Locale.forLanguageTag`，必须使用 BCP 47 标签，如 `zh-CN`、`en-US`。
 不要填写 `zh_CN`；下划线格式用于资源文件名，不用于这个配置字段。
 
+### 系统托盘
+
+在 `app.json` 中配置托盘的启动默认值。
+
+```json
+{
+  "systemTray": {
+    "enabled": true,
+    "icon": "/icons/tray.png",
+    "tooltip": "我的应用"
+  }
+}
+```
+
+- `enabled` 默认为 `false`。设为 `true` 后，框架在 JavaFX 启动时异步尝试注册托盘图标。
+- `icon` 从应用 classpath 根目录读取。省略时使用内置图标，资源缺失或无法读取时记录警告并使用内置图标。
+- `tooltip` 是提示文字。省略或设置为空字符串时关闭提示。
+
+托盘是否可用取决于 JDK 和当前桌面环境。应用可通过 `TrayService` 查询注册状态，并在运行时更新图标、提示和菜单。 [系统托盘接入示例](interface-and-tasks.md#系统托盘)
+
 ## 启动进度
 
 在 `app.json` 中设置 `startup-progress-report.enabled` 为 `true` 后，CwaFX 会直接向 STDOUT 输出启动进度。默认关闭。

@@ -157,6 +157,39 @@ windowCreator.resetWindowPlacement("main");
 
 Windows 原生换肤和 JavaFX 自定义标题栏的用法见[窗口标题栏](window-title-bars.md)。
 
+## 系统托盘
+
+框架注册了 `org.a8043.cwaFX.tray.TrayService` Bean，可使用 `@Autowired(name = "TrayService")` 注入。应用在 JavaFX 线程设置图标点击回调和菜单，回调也在 JavaFX 线程执行。下面的单窗口示例使用应用自己的按钮隐藏窗口，并在窗口隐藏期间保持 JavaFX 运行。
+
+```java
+Runnable showWindow = () -> {
+    window.show();
+    window.getStage().setIconified(false);
+    window.getStage().toFront();
+    window.getStage().requestFocus();
+    Platform.setImplicitExit(true);
+};
+
+tray.setOnClick(showWindow);
+tray.setMenuItems(List.of(
+    new TrayMenuItem("显示窗口", showWindow),
+    new TrayMenuItem("退出", CwaPlatform::exit)
+));
+hideButton.setOnAction(event -> {
+    if (tray.isActive()) {
+        Platform.setImplicitExit(false);
+        window.getStage().hide();
+    }
+});
+tray.activeProperty().addListener((observable, wasActive, active) -> {
+    if (!active && !window.isDisposed() && !Platform.isImplicitExit()) showWindow.run();
+});
+```
+
+可在 `app.json` 启用托盘，也可在 JavaFX 线程调用 `tray.enable()`。注册结果异步返回，`false` 表示托盘不可用、注册失败或被取消。显示菜单的手势由桌面环境决定。
+
+用 `setIcon(Image)` 和 `setTooltip(String)` 更新当前配置，传入 `null` 恢复启动默认值。`setMenuItems(List.of())` 移除菜单，`setOnClick(null)` 清除点击回调，`disable()` 移除图标。窗口的显示、隐藏、最小化和退出由应用负责。 [启动配置](configuration-and-i18n.md#系统托盘)
+
 ## 页面导航
 
 标注 `@FxmlView` 的控制器可以作为页面，通过注解名称在窗口内切换。控制器实现 `Page<T>` 后，会在页面每次变为可见前收到进入参数：

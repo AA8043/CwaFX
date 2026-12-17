@@ -19,6 +19,7 @@ import org.a8043.cwaFX.events.InitEvent;
 import org.a8043.cwaFX.keyMapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.tasks.Tasks;
+import org.a8043.cwaFX.tray.TrayService;
 import org.a8043.cwaFX.userEvent.EventPublisher;
 import org.a8043.cwaFX.userEvent.UserEventWrapper;
 import org.a8043.cwaFX.window.WindowCreator;
@@ -141,6 +142,7 @@ public class CwaFX {
 
         try (InputStream input = clazz.getResourceAsStream("/app.json")) {
             JSONObject json = new JSONObject(IoUtil.readUtf8(Objects.requireNonNull(input, "Missing /app.json")));
+            config.loadSystemTray(json.remove("systemTray"));
             BeanUtil.fillBeanWithMap(json, config, true);
             startupProgress = StartupProgressReporter.fromAppConfig(json);
         } catch (Exception e) {
@@ -190,6 +192,9 @@ public class CwaFX {
             Tasks tasks = new Tasks(this);
             context.addBean(new BeanKey(Tasks.class, "Tasks"), tasks);
             context.addBean(new BeanKey(CommandRegistry.class, "CommandRegistry"), new CommandRegistry(this, tasks));
+            TrayService tray = context.callOnFxThread(() -> new TrayService(this));
+            context.addBean(new BeanKey(TrayService.class, "TrayService"), tray);
+            if (config.getSystemTray().enabled()) context.callOnFxThread(tray::enable);
 
             reportStage(Stage.CLASS_SCAN);
             scannedClasses.forEach(c ->
