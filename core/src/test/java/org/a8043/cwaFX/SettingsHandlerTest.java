@@ -1,8 +1,11 @@
 package org.a8043.cwaFX;
 
+import cn.hutool.core.annotation.Alias;
 import cn.hutool.json.JSONObject;
 import org.a8043.cwaFX.annotationHandlers.SettingsHandler;
 import org.a8043.cwaFX.annotations.Settings;
+import org.a8043.cwaFX.annotations.bean.Autowired;
+import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.settings.Deserializer;
 import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
 import org.a8043.cwaFX.events.DestroyEvent;
@@ -47,6 +50,69 @@ class SettingsHandlerTest {
             Files.deleteIfExists(settingsFile);
             Files.deleteIfExists(directory);
         }
+    }
+
+    @Test
+    void mapsOnlyBackedPropertiesAndSkipsAutowiredAccessors(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("settings.json");
+        Files.writeString(file, """
+            {"title":"  saved  ","dependency":{"secret":"old"},"computed":"ignore"}
+            """);
+        RecordingCwaFX app = new RecordingCwaFX();
+        setSettingsBaseDir(app, directory);
+        AppContext context = app.getContext();
+        context.getClasses().register(FilteredSettings.class, List.of(FilteredSettings.class.getAnnotations()));
+        SettingsDependency dependency = new SettingsDependency();
+        context.addBean(new BeanKey(SettingsDependency.class, "dependency"), dependency);
+
+        app.notifyEvent(new InitEvent(0));
+        app.notifyEvent(new InitEvent(1));
+
+        FilteredSettings bean = context.findBean(FilteredSettings.class, "");
+        assertSame(dependency, bean.dependency);
+        assertEquals("saved", bean.title);
+        assertTrue(app.corruptions.isEmpty());
+
+        app.notifyEvent(new DestroyEvent());
+        JSONObject saved = new JSONObject(Files.readString(file));
+        assertEquals("[saved]", saved.getStr("title"));
+        assertFalse(saved.containsKey("dependency"));
+        assertFalse(saved.containsKey("computed"));
+    }
+
+    @Test
+    void preservesInheritedFieldsLegacyKeysAndGenericTypes(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("settings.json");
+        Files.writeString(file, """
+            {"limit_count":12,"page_size":24,"isEnabled":true,"modes":["ACTIVE"],
+             "readOnly":"overwrite","shadowed":"overwrite"}
+            """);
+        RecordingCwaFX app = new RecordingCwaFX();
+        setSettingsBaseDir(app, directory);
+        AppContext context = app.getContext();
+        Settings settings = CompatibleSettings.class.getAnnotation(Settings.class);
+        SettingsHandler handler = new SettingsHandler();
+
+        handler.onEvent(CompatibleSettings.class, settings, new InitEvent(1), context);
+
+        CompatibleSettings bean = context.findBean(CompatibleSettings.class, "");
+        assertEquals(12, bean.limit);
+        assertEquals(24, bean.pageSize);
+        assertTrue(bean.isEnabled());
+        assertEquals(List.of(Mode.ACTIVE), bean.getModes());
+        assertEquals("initial", bean.getReadOnly());
+        assertEquals("superclass", ((SettingsBase<?>) bean).shadowed);
+        assertEquals("subclass", bean.shadowed);
+        assertTrue(app.corruptions.isEmpty());
+
+        handler.onEvent(CompatibleSettings.class, settings, new DestroyEvent(), context);
+        JSONObject saved = new JSONObject(Files.readString(file));
+        assertEquals(12, saved.getInt("limit_count"));
+        assertEquals(24, saved.getInt("pageSize"));
+        assertTrue(saved.getBool("isEnabled"));
+        assertEquals("ACTIVE", saved.getJSONArray("modes").getStr(0));
+        assertEquals("initial", saved.getStr("readOnly"));
+        assertFalse(saved.containsKey("shadowed"));
     }
 
     @ParameterizedTest
@@ -181,6 +247,80 @@ class SettingsHandlerTest {
         public void setValue(String value) {
             this.value = value;
         }
+    }
+
+    @Bean
+    @Settings("settings.json")
+    public static class FilteredSettings {
+        private String title = "default";
+
+        @Autowired
+        private SettingsDependency dependency;
+
+        private String getTitle() {
+            return "[" + title + "]";
+        }
+
+        private void setTitle(String title) {
+            this.title = title.strip();
+        }
+
+        public SettingsDependency getDependency() {
+            throw new AssertionError("Getter for @Autowired field called");
+        }
+
+        public void setDependency(SettingsDependency dependency) {
+            throw new AssertionError("Setter for @Autowired field called");
+        }
+
+        public String getComputed() {
+            throw new AssertionError("Getter without a field called");
+        }
+
+        public void setComputed(String computed) {
+            throw new AssertionError("Setter without a field called");
+        }
+    }
+
+    public static class SettingsDependency {
+        public String secret = "injected";
+    }
+
+    enum Mode { ACTIVE }
+
+    public static class SettingsBase<T> {
+        @Alias("limit_count")
+        public int limit = 1;
+        public int pageSize = 1;
+        public String shadowed = "superclass";
+        private boolean isEnabled;
+        private List<T> modes = List.of();
+        private final String readOnly = "initial";
+
+        public boolean isEnabled() {
+            return isEnabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            isEnabled = enabled;
+        }
+
+        public List<T> getModes() {
+            return modes;
+        }
+
+        public void setModes(List<T> modes) {
+            this.modes = modes;
+        }
+
+        public String getReadOnly() {
+            return readOnly;
+        }
+    }
+
+    @Settings("settings.json")
+    public static class CompatibleSettings extends SettingsBase<Mode> {
+        private transient String shadowed = "subclass";
     }
 
     private static class RecordingCwaFX extends CwaFX {

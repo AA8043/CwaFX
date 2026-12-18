@@ -114,8 +114,8 @@ modal.ok=确定
 @Bean
 @Settings("settings.json")
 public class UserSettings {
-    private boolean darkMode;
-    private int pageSize = 20;
+    public boolean darkMode;
+    public int pageSize = 20;
 }
 ```
 
@@ -133,8 +133,8 @@ public class UserSettings {
 
 应用停止时，框架在 JavaFX 线程采集设置、快捷键和窗口配置。JavaFX 退出后，启动线程写入这些快照，并在所有写入尝试结束后报告失败。
 
-自动映射通过无参构造器创建独立的设置草稿，并在草稿上调用 setter。构造器应为草稿创建独立的可变数据。
-解析和校验成功后，框架将 JSON 中对应的可写字段提交到原 Bean。注入字段和 `final` 字段由 Bean 自身管理。
+自动映射只处理实际存在的实例字段。加载时通过无参构造器创建独立的设置草稿，优先调用对应的 setter，也可直接写入公开字段。构造器应为草稿创建独立的可变数据。
+解析和校验成功后，框架将 JSON 中对应的可写字段提交到原 Bean。保存时优先调用对应的 getter，也可直接读取公开字段。加载和保存都跳过 `@Autowired` 和 `transient` 字段，`final` 字段只在保存时读取。
 依赖构造参数、跨字段赋值或已有 Bean 状态的设置类可以使用自定义事务。
 
 自定义 `@Deserializer` 需要从原来的 `void deserialize(JSONObject)` 迁移到静态方法。解析和校验在该方法中完成，

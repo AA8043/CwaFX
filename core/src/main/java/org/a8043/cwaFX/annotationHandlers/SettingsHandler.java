@@ -1,7 +1,5 @@
 package org.a8043.cwaFX.annotationHandlers;
 
-import cn.hutool.core.bean.BeanUtil;
-import cn.hutool.core.bean.copier.CopyOptions;
 import cn.hutool.json.JSONObject;
 import com.google.auto.service.AutoService;
 import lombok.extern.slf4j.Slf4j;
@@ -9,7 +7,6 @@ import org.a8043.cwaFX.AppContext;
 import org.a8043.cwaFX.ConfigurationFile;
 import org.a8043.cwaFX.JsonFileStore;
 import org.a8043.cwaFX.annotations.Settings;
-import org.a8043.cwaFX.annotations.bean.Autowired;
 import org.a8043.cwaFX.annotations.settings.Deserializer;
 import org.a8043.cwaFX.annotations.settings.Serializer;
 import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
@@ -18,10 +15,7 @@ import org.a8043.cwaFX.events.Event;
 import org.a8043.cwaFX.events.InitEvent;
 
 import java.lang.reflect.*;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 @Slf4j
@@ -76,7 +70,7 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
             }
         }
 
-        return new JSONObject(bean);
+        return SettingsFields.serialize(bean);
     }
 
     private static void applySettings(JSONObject json, Object bean, ConfigurationFile configuration,
@@ -91,7 +85,7 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
         Object draft = deserializer == null ? newSettingsDraft(bean.getClass()) : null;
         SettingsUpdate<Object> update;
         try {
-            update = deserializer == null ? prepareFields(json, draft) : parseUpdate(deserializer, json);
+            update = deserializer == null ? SettingsFields.prepare(json, draft) : parseUpdate(deserializer, json);
         } catch (InvocationTargetException | RuntimeException exception) {
             Throwable failure = exception instanceof InvocationTargetException invocation
                 ? invocation.getTargetException()
@@ -142,40 +136,6 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("Unable to create an independent settings draft for " + type.getName()
                                             + "; provide a no-argument constructor or a transactional @Deserializer", exception);
-        }
-    }
-
-    private static SettingsUpdate<Object> prepareFields(JSONObject json, Object draft) {
-        List<Field> fields = new ArrayList<>();
-        CopyOptions options = CopyOptions.create().setIgnoreError(false).setPropertiesFilter((field, value) -> {
-            int modifiers = field.getModifiers();
-            if (Modifier.isStatic(modifiers) || Modifier.isFinal(modifiers)
-                || field.isAnnotationPresent(Autowired.class)) return false;
-            fields.add(field);
-            return true;
-        });
-        BeanUtil.fillBeanWithMap(json, draft, options);
-        Map<Field, Object> values = new LinkedHashMap<>();
-        for (Field field : fields) {
-            field.setAccessible(true);
-            values.put(field, readField(field, draft));
-        }
-        return bean -> values.forEach((field, value) -> writeField(field, bean, value));
-    }
-
-    private static Object readField(Field field, Object draft) {
-        try {
-            return field.get(draft);
-        } catch (IllegalAccessException exception) {
-            throw new IllegalStateException("Unable to read settings draft field " + field, exception);
-        }
-    }
-
-    private static void writeField(Field field, Object bean, Object value) {
-        try {
-            field.set(bean, value);
-        } catch (IllegalAccessException exception) {
-            throw new IllegalStateException("Unable to commit settings field " + field, exception);
         }
     }
 
