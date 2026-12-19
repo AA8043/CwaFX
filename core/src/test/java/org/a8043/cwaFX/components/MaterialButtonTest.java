@@ -14,7 +14,9 @@ import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
 import javafx.scene.*;
 import javafx.scene.control.*;
+import javafx.scene.effect.DropShadow;
 import javafx.scene.input.*;
+import javafx.scene.layout.CornerRadii;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -63,6 +65,7 @@ class MaterialButtonTest {
             assertTrue(button.isFocusTraversable());
             assertTrue(button.isMnemonicParsing());
             assertTrue(button.getStyleClass().containsAll(List.of("button", "material-button")));
+            assertEquals(MaterialButton.Variant.FILLED, button.getVariant());
             assertFalse(button.isArmed());
             assertFalse(button.isLoading());
             assertFalse(button.isDefaultButton());
@@ -113,9 +116,8 @@ class MaterialButtonTest {
     }
 
     @Test
-    void matchesNativeButtonMeasurementsAndThemeStates() throws Exception {
+    void preservesFilledButtonMeasurementsAndThemeColors() throws Exception {
         onFx(() -> {
-            // Native buttons serve as visual and measurement references in this regression test.
             Button reference = new Button("Save document");
             MaterialButton button = new MaterialButton("Save document");
             VBox root = new VBox(reference, button);
@@ -132,8 +134,11 @@ class MaterialButtonTest {
                     root.applyCss();
                     root.layout();
                     assertInstanceOf(MaterialButtonSkin.class, button.getSkin());
-                    assertEquals(reference.getBackground(), button.getBackground(), theme + " " + state);
-                    assertEquals(reference.getBorder(), button.getBorder());
+                    assertEquals(reference.getBackground().getFills().getFirst().getFill(),
+                        button.getBackground().getFills().getFirst().getFill(), theme + " " + state);
+                    assertEquals(new CornerRadii(6), reference.getBackground().getFills().getFirst().getRadii());
+                    assertEquals(new CornerRadii(20), button.getBackground().getFills().getFirst().getRadii());
+                    assertEquals(new CornerRadii(20), button.getBorder().getStrokes().getFirst().getRadii());
                     assertEquals(reference.getPadding(), button.getPadding());
                     assertEquals(reference.getFont(), button.getFont());
                     assertEquals(reference.getTextFill(), button.getTextFill());
@@ -160,6 +165,100 @@ class MaterialButtonTest {
     }
 
     @Test
+    void appliesAllVariantsAndInteractionStatesAcrossThemes() throws Exception {
+        onFx(() -> {
+            MaterialButton button = new MaterialButton("Save");
+            Pane root = new Pane(button);
+            Scene scene = new Scene(root);
+            root.applyCss();
+            Skin<?> skin = button.getSkin();
+            PseudoClass hover = PseudoClass.getPseudoClass("hover");
+            PseudoClass focused = PseudoClass.getPseudoClass("focused");
+            for (String theme : List.of("standalone", "light", "dark")) {
+                if (!theme.equals("standalone")) {
+                    scene.getStylesheets().setAll(getClass().getResource("/defaultStyles/" + theme + ".css").toExternalForm());
+                }
+                boolean dark = theme.equals("dark");
+                for (MaterialButton.Variant variant : MaterialButton.Variant.values()) {
+                    button.setVariant(variant);
+                    root.applyCss();
+                    assertSame(skin, button.getSkin());
+                    for (MaterialButton.Variant candidate : MaterialButton.Variant.values()) {
+                        PseudoClass pseudoClass = PseudoClass.getPseudoClass(
+                            candidate.name().toLowerCase(Locale.ROOT).replace('_', '-'));
+                        assertEquals(variant == candidate, button.getPseudoClassStates().contains(pseudoClass));
+                    }
+                    Paint fill = switch (variant) {
+                        case FILLED -> Color.web("#4a90d9");
+                        case FILLED_TONAL -> Color.web(dark ? "#304961" : "#dbeafb");
+                        case ELEVATED -> Color.web(dark ? "#2a2e38" : "#ffffff");
+                        case OUTLINED, TEXT -> Color.TRANSPARENT;
+                    };
+                    Paint outline = variant == MaterialButton.Variant.OUTLINED
+                        ? Color.web(dark ? "#8094ac" : "#8394a8") : Color.TRANSPARENT;
+                    var background = button.getBackground().getFills().getFirst();
+                    var border = button.getBorder().getStrokes().getFirst();
+                    assertEquals(fill, background.getFill(), theme + " " + variant);
+                    assertEquals(outline, border.getTopStroke(), theme + " " + variant);
+                    assertEquals(new CornerRadii(20), background.getRadii());
+                    assertEquals(new CornerRadii(20), border.getRadii());
+                    assertEquals(button.getTextFill(), button.getRippleColor());
+                    if (variant == MaterialButton.Variant.ELEVATED) {
+                        assertInstanceOf(DropShadow.class, button.getEffect());
+                    } else {
+                        assertNull(button.getEffect());
+                    }
+
+                    button.pseudoClassStateChanged(hover, true);
+                    root.applyCss();
+                    Paint hoverFill = button.getBackground().getFills().getFirst().getFill();
+                    assertNotEquals(fill, hoverFill);
+                    button.arm();
+                    root.applyCss();
+                    assertNotEquals(hoverFill, button.getBackground().getFills().getFirst().getFill());
+                    button.disarm();
+                    button.setDisable(true);
+                    root.applyCss();
+                    assertEquals(fill, button.getBackground().getFills().getFirst().getFill());
+                    assertTrue(button.getOpacity() < 1);
+                    assertNull(button.getEffect());
+                    button.setDisable(false);
+                    button.pseudoClassStateChanged(hover, false);
+                    button.pseudoClassStateChanged(focused, true);
+                    root.applyCss();
+                    assertNotEquals(outline, button.getBorder().getStrokes().getFirst().getTopStroke());
+                    button.pseudoClassStateChanged(focused, false);
+                }
+            }
+            button.setRippleColor(Color.RED);
+            button.setVariant(MaterialButton.Variant.OUTLINED);
+            root.applyCss();
+            assertEquals(Color.RED, button.getRippleColor());
+            return null;
+        });
+    }
+
+    @Test
+    void supportsBindingAndDefaultsToFilledForNull() throws Exception {
+        onFx(() -> {
+            MaterialButton button = new MaterialButton();
+            SimpleObjectProperty<MaterialButton.Variant> variant =
+                new SimpleObjectProperty<>(MaterialButton.Variant.ELEVATED);
+            button.variantProperty().bind(variant);
+            assertEquals(MaterialButton.Variant.ELEVATED, button.getVariant());
+            variant.set(null);
+            assertEquals(MaterialButton.Variant.FILLED, button.getVariant());
+            assertTrue(button.getPseudoClassStates().contains(PseudoClass.getPseudoClass("filled")));
+            assertFalse(button.getPseudoClassStates().contains(PseudoClass.getPseudoClass("elevated")));
+            button.variantProperty().unbind();
+            button.setVariant(MaterialButton.Variant.TEXT);
+            button.setVariant(null);
+            assertEquals(MaterialButton.Variant.FILLED, button.variantProperty().get());
+            return null;
+        });
+    }
+
+    @Test
     void loadsFxmlAndAppliesBindableRippleCss() throws Exception {
         onFx(() -> {
             FXMLLoader loader = new FXMLLoader();
@@ -168,7 +267,7 @@ class MaterialButtonTest {
             MaterialButton button = loader.load(new ByteArrayInputStream("""
                 <?import org.a8043.cwaFX.components.MaterialButton?>
                 <?import javafx.scene.control.Label?>
-                <MaterialButton text="Save" defaultButton="true" cancelButton="true" onAction="#save"
+                <MaterialButton text="Save" variant="OUTLINED" defaultButton="true" cancelButton="true" onAction="#save"
                     style="-fx-ripple-enabled: false; -fx-ripple-color: red; -fx-ripple-duration: 120ms;">
                     <graphic><Label text="Icon"/></graphic>
                 </MaterialButton>
@@ -176,6 +275,7 @@ class MaterialButtonTest {
             Pane root = new Pane(button);
             new Scene(root);
             root.applyCss();
+            assertEquals(MaterialButton.Variant.OUTLINED, button.getVariant());
             assertTrue(button.isDefaultButton());
             assertTrue(button.isCancelButton());
             assertEquals("Icon", ((Label) button.getGraphic()).getText());
@@ -411,7 +511,12 @@ class MaterialButtonTest {
                 Rectangle clip = (Rectangle) layer.getClip();
                 assertEquals(180, clip.getWidth(), 0.01);
                 assertEquals(50, clip.getHeight(), 0.01);
-                assertEquals(10, clip.getArcWidth(), 0.01);
+                assertEquals(40, clip.getArcWidth(), 0.01);
+                assertEquals(40, clip.getArcHeight(), 0.01);
+                button.resize(180, 30);
+                button.layout();
+                assertEquals(30, clip.getArcWidth(), 0.01);
+                assertEquals(30, clip.getArcHeight(), 0.01);
                 root.setVisible(false);
                 assertTrue(layer.getChildren().isEmpty());
                 assertFalse(button.isArmed());

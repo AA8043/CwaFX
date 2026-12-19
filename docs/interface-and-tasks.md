@@ -23,8 +23,14 @@ public class MainController {
 `onAction`、`fire()`、`arm()`、`disarm()`、默认按钮和取消按钮接口。支持鼠标、键盘、助记键、无障碍激活及 FXML。
 组件使用 `button` 和 `material-button` 样式类，默认主题中的按钮和业务样式可直接应用。
 
+按钮默认使用 Filled（蓝色实底）。通过 `variant` 可切换为 Filled tonal（浅调实底）、Elevated（带阴影）、
+Outlined（描边）或 Text（文字）。五种样式默认使用 20px 圆角。`variantProperty()` 支持绑定，
+`null` 按 Filled 处理。CSS 可通过 `.material-button:filled`、`:filled-tonal`、`:elevated`、`:outlined`
+和 `:text` 自定义对应样式。
+
 ```java
 MaterialButton save = new MaterialButton("保存");
+save.setVariant(MaterialButton.Variant.FILLED_TONAL);
 save.setDefaultButton(true);
 save.setOnAction(event ->saveDocument());
 save.loadingProperty().bind(saving);
@@ -38,7 +44,7 @@ save.setRippleEnabled(true);
 均受加载状态控制，避免重复触发。调用方通过 `disableProperty()` 管理禁用状态，加载样式使用 `:loading`。
 Form 异步提交期间使用该加载状态，取消按钮仍可请求取消任务。
 
-水波纹默认开启，颜色为白色，时长为 300ms。可通过属性绑定或 CSS 配置。
+水波纹默认开启，颜色跟随按钮文字，时长为 300ms。可通过属性绑定或 CSS 配置。
 时长为零、负数、无限或未知值时跳过水波纹，`null` 时长也跳过动画。
 
 ```css
@@ -51,7 +57,7 @@ Form 异步提交期间使用该加载状态，取消按钮仍可请求取消任
 
 ```xml
 <?import org.a8043.cwaFX.components.MaterialButton?>
-<MaterialButton text="保存" defaultButton="true" loading="false" onAction="#save"/>
+<MaterialButton text="保存" variant="OUTLINED" defaultButton="true" loading="false" onAction="#save"/>
 ```
 
 框架中的按钮均使用 `MaterialButton`。`Form.getSubmitButton()` 和 `getCancelButton()` 返回该类型，

@@ -28,6 +28,7 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
     private static final boolean MAC = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("mac");
     private static final KeyCombination DEFAULT_KEY = new KeyCodeCombination(KeyCode.ENTER);
     private static final KeyCombination CANCEL_KEY = new KeyCodeCombination(KeyCode.ESCAPE);
+    private static final double CORNER_RADIUS = 20;
 
     private final Group content = new Group();
     private final Pane rippleLayer = new Pane();
@@ -69,8 +70,6 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
         rippleLayer.getStyleClass().add("button-ripple-layer");
         rippleLayer.setManaged(false);
         rippleLayer.setMouseTransparent(true);
-        rippleClip.setArcWidth(10);
-        rippleClip.setArcHeight(10);
         rippleLayer.setClip(rippleClip);
         spinner.getStyleClass().add("button-loading-indicator");
         spinner.setManaged(false);
@@ -126,6 +125,9 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
         rippleLayer.resizeRelocate(0, 0, button.getWidth(), button.getHeight());
         rippleClip.setWidth(button.getWidth());
         rippleClip.setHeight(button.getHeight());
+        double arc = Math.min(2 * CORNER_RADIUS, Math.min(button.getWidth(), button.getHeight()));
+        rippleClip.setArcWidth(arc);
+        rippleClip.setArcHeight(arc);
         double size = Math.max(0, Math.min(18, Math.min(width, height)));
         spinner.resizeRelocate((button.getWidth() - size) / 2, (button.getHeight() - size) / 2, size, size);
     }

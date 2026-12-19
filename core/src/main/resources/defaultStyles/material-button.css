@@ -1,0 +1,62 @@
+.material-button {
+    -cwa-button-accent: #225e9b;
+    -cwa-button-outline: #8394a8;
+    -cwa-button-tonal: #dbeafb;
+    -cwa-button-tonal-hover: #cee2f8;
+    -cwa-button-tonal-pressed: #bfd8f3;
+    -cwa-button-surface: #ffffff;
+    -cwa-button-surface-hover: #eaf3fb;
+    -cwa-button-surface-pressed: #d4e4f8;
+    -cwa-button-hover-layer: rgba(74, 144, 217, 0.12);
+    -cwa-button-pressed-layer: rgba(74, 144, 217, 0.22);
+    -cwa-button-shadow: rgba(0, 0, 0, 0.20);
+}
+
+.button.material-button {
+    -fx-background-radius: 20px;
+    -fx-background-insets: 0;
+    -fx-border-radius: 20px;
+}
+
+.button.material-button:filled-tonal {
+    -cwa-button-background: -cwa-button-tonal;
+    -cwa-button-hover: -cwa-button-tonal-hover;
+    -cwa-button-pressed: -cwa-button-tonal-pressed;
+    -cwa-button-text: -cwa-button-accent;
+}
+
+.button.material-button:elevated {
+    -cwa-button-background: -cwa-button-surface;
+    -cwa-button-hover: -cwa-button-surface-hover;
+    -cwa-button-pressed: -cwa-button-surface-pressed;
+    -cwa-button-text: -cwa-button-accent;
+    -fx-effect: dropshadow(gaussian, -cwa-button-shadow, 6, 0, 0, 2);
+}
+
+.button.material-button:outlined,
+.button.material-button:text {
+    -cwa-button-background: transparent;
+    -cwa-button-hover: -cwa-button-hover-layer;
+    -cwa-button-pressed: -cwa-button-pressed-layer;
+    -cwa-button-text: -cwa-button-accent;
+}
+
+.button.material-button:outlined {
+    -cwa-button-border: -cwa-button-outline;
+}
+
+.button.material-button:focused {
+    -cwa-button-border: -cwa-button-accent;
+}
+
+.button.material-button:armed {
+    -cwa-button-state-background: -cwa-button-pressed;
+}
+
+.button.material-button:disabled {
+    -cwa-button-state-background: -cwa-button-background;
+}
+
+.button.material-button:elevated:disabled {
+    -fx-effect: null;
+}

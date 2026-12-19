@@ -1,0 +1,31 @@
+@import "material-button.css";
+
+.material-button {
+    -cwa-button-text: white;
+    -cwa-button-background: #4a90d9;
+    -cwa-button-hover: #5a9fe6;
+    -cwa-button-pressed: #3a7fc9;
+    -cwa-button-border: transparent;
+    -cwa-button-state-background: -cwa-button-background;
+}
+
+.button.material-button {
+    -fx-background-color: -cwa-button-state-background;
+    -fx-border-color: -cwa-button-border;
+    -fx-text-fill: -cwa-button-text;
+    -fx-ripple-color: -fx-text-fill;
+    -fx-cursor: hand;
+}
+
+.material-button:hover {
+    -cwa-button-state-background: -cwa-button-hover;
+}
+
+.material-button:pressed {
+    -cwa-button-state-background: -cwa-button-pressed;
+}
+
+.button.material-button:disabled {
+    -fx-opacity: 0.6;
+    -fx-cursor: default;
+}

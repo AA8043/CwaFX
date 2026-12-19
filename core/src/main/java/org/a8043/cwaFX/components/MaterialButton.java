@@ -16,12 +16,47 @@ import javafx.scene.paint.Paint;
 import javafx.util.Duration;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * An independent, Button-compatible labeled control with a loading state and configurable ripples.
  * Construct and use on the JavaFX application thread.
  */
 public class MaterialButton extends Labeled {
+    /**
+     * Visual styles supported by the default skin.
+     */
+    public enum Variant {
+        /**
+         * A solid primary-color button.
+         */
+        FILLED("filled"),
+        /**
+         * A button with a softer, tinted fill.
+         */
+        FILLED_TONAL("filled-tonal"),
+        /**
+         * A surface-colored button with a shadow.
+         */
+        ELEVATED("elevated"),
+        /**
+         * A transparent button with an outline.
+         */
+        OUTLINED("outlined"),
+        /**
+         * A transparent button without a resting outline.
+         */
+        TEXT("text");
+
+        private final PseudoClass pseudoClass;
+
+        Variant(String pseudoClass) {
+            this.pseudoClass = PseudoClass.getPseudoClass(pseudoClass);
+        }
+    }
+
+    private static final String USER_AGENT_STYLESHEET =
+        MaterialButton.class.getResource("/defaultStyles/material-button-default.css").toExternalForm();
     private static final PseudoClass ARMED = PseudoClass.getPseudoClass("armed");
     private static final PseudoClass LOADING = PseudoClass.getPseudoClass("loading");
     private static final PseudoClass DEFAULT = PseudoClass.getPseudoClass("default");
@@ -37,6 +72,7 @@ public class MaterialButton extends Labeled {
         CSS_FACTORY.createDurationCssMetaData("-fx-ripple-duration", button -> button.rippleDuration,
             DEFAULT_RIPPLE_DURATION, false);
 
+    private final ObjectProperty<Variant> variant = new SimpleObjectProperty<>(this, "variant", Variant.FILLED);
     private final ReadOnlyBooleanWrapper armed = new ReadOnlyBooleanWrapper(this, "armed", false) {
         @Override
         protected void invalidated() {
@@ -110,6 +146,11 @@ public class MaterialButton extends Labeled {
     public MaterialButton(String text, Node graphic) {
         super(text, graphic);
         getStyleClass().setAll("button", "material-button");
+        pseudoClassStateChanged(Variant.FILLED.pseudoClass, true);
+        variant.addListener((_, previous, current) -> {
+            pseudoClassStateChanged(Objects.requireNonNullElse(previous, Variant.FILLED).pseudoClass, false);
+            pseudoClassStateChanged(Objects.requireNonNullElse(current, Variant.FILLED).pseudoClass, true);
+        });
         setAccessibleRole(AccessibleRole.BUTTON);
         setMnemonicParsing(true);
         ((StyleableProperty<Pos>) alignmentProperty()).applyStyle(null, Pos.CENTER);
@@ -120,6 +161,29 @@ public class MaterialButton extends Labeled {
         disabledProperty().addListener(_ -> {
             if (isDisabled()) disarm();
         });
+    }
+
+    /**
+     * {@return the bindable property for the visual style}
+     */
+    public final ObjectProperty<Variant> variantProperty() {
+        return variant;
+    }
+
+    /**
+     * {@return the current visual style, with {@code null} resolved to {@link Variant#FILLED}}
+     */
+    public final Variant getVariant() {
+        return Objects.requireNonNullElse(variant.get(), Variant.FILLED);
+    }
+
+    /**
+     * Changes the visual style of the button.
+     *
+     * @param value the visual style, or {@code null} for {@link Variant#FILLED}
+     */
+    public final void setVariant(Variant value) {
+        variant.set(Objects.requireNonNullElse(value, Variant.FILLED));
     }
 
     /** {@return the read-only property indicating whether the button is armed} */
@@ -285,6 +349,11 @@ public class MaterialButton extends Labeled {
     @Override
     protected Skin<?> createDefaultSkin() {
         return new MaterialButtonSkin(this);
+    }
+
+    @Override
+    public String getUserAgentStylesheet() {
+        return USER_AGENT_STYLESHEET;
     }
 
     /**

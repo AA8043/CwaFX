@@ -1,3 +1,5 @@
+@import "material-button.css";
+
 /* 根节点样式 */
 
 .root {
@@ -52,21 +54,27 @@
 /* 按钮 */
 
 .button {
-    -fx-background-color: #4a90d9;
+    -cwa-button-text: #ffffff;
+    -cwa-button-background: #4a90d9;
+    -cwa-button-hover: #5a9fe6;
+    -cwa-button-pressed: #3a7fc9;
+    -cwa-button-border: transparent;
+    -cwa-button-state-background: -cwa-button-background;
+    -fx-background-color: -cwa-button-state-background;
     -fx-background-radius: 6px;
-    -fx-border-color: transparent;
+    -fx-border-color: -cwa-button-border;
     -fx-border-radius: 6px;
     -fx-padding: 8px 20px;
-    -fx-text-fill: #ffffff;
+    -fx-text-fill: -cwa-button-text;
     -fx-cursor: hand;
 }
 
 .button:hover {
-    -fx-background-color: #5a9fe6;
+    -cwa-button-state-background: -cwa-button-hover;
 }
 
 .button:pressed {
-    -fx-background-color: #3a7fc9;
+    -cwa-button-state-background: -cwa-button-pressed;
 }
 
 .button:disabled {
