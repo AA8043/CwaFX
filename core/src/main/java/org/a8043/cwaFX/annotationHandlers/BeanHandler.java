@@ -167,7 +167,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
             FieldAccessor accessor = entry.getKey();
             AppContext.PendingDependency pending = entry.getValue();
             Field field = accessor.getField();
-            if (ServiceHandler.isServiceListRegistration(newBean) && !pending.getExplicitName()) {
+            if (ServiceHandler.isServiceListRegistration(newBean) && !pending.isExplicitName()) {
                 List<?> services = findServices(field, context);
                 if (services != null) context.injectDependency(accessor, services);
             }
@@ -175,7 +175,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
 
             boolean exactName = newBean.getKey().getName().equalsIgnoreCase(pending.getName());
             Object dependency = exactName ? newBean.getObject() : null;
-            if (dependency == null && pending.getTypeFallback()) {
+            if (dependency == null && pending.isTypeFallback()) {
                 dependency = context.findBean(field.getType(), "");
             }
             if (dependency != null) {

@@ -1052,28 +1052,7 @@ public class AppContext {
     @Value
     public static class PendingDependency {
         String name;
-        @Getter(AccessLevel.NONE)
         boolean explicitName;
-        @Getter(AccessLevel.NONE)
         boolean typeFallback;
-
-        /**
-         * @param name         the dependency name
-         * @param explicitName whether the annotation supplied the name
-         * @param typeFallback whether unique-type lookup is allowed
-         */
-        public PendingDependency(String name, boolean explicitName, boolean typeFallback) {
-            this.name = name;
-            this.explicitName = explicitName;
-            this.typeFallback = typeFallback;
-        }
-
-        public boolean getExplicitName() {
-            return explicitName;
-        }
-
-        public boolean getTypeFallback() {
-            return typeFallback;
-        }
     }
 }
