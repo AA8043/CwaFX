@@ -212,7 +212,7 @@ public class CwaFX {
             notifyEvent(new InitEvent(2));
 
             reportStage(Stage.FINALIZATION);
-            log.info("Initializing beans...");
+            log.info("Initialization for the fourth time...");
             notifyEvent(new InitEvent(3));
 
             dispatchPendingUserEvents();
