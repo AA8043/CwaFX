@@ -67,17 +67,19 @@ public class Tasks implements AutoCloseable {
      * {@link Task#getException()} and failure event, not thrown by this submission method.
      *
      * @param task a non-null, not previously submitted task
+     * @return the submitted task
      * @throws RejectedExecutionException if this service is closed or the executor rejects submission
      * @throws IllegalStateException if JavaFX is unavailable
      * @throws RuntimeException if waiting for the FX thread is interrupted; the interrupt flag is restored
      */
-    public void executeTask(Task<?> task) {
+    public <T> Task<T> executeTask(Task<T> task) {
         if (closed) throw new RejectedExecutionException("The task manager is closed.");
         Objects.requireNonNull(task, "Task");
         application.getContext().callOnFxThread(() -> {
             submit(task);
             return null;
         });
+        return task;
     }
 
     private void submit(Task<?> task) {
