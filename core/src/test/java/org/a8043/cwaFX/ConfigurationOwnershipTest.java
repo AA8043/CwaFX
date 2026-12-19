@@ -1,6 +1,5 @@
 package org.a8043.cwaFX;
 
-import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.json.JSONObject;
 import javafx.application.Platform;
 import org.a8043.cwaFX.annotations.Settings;
@@ -17,11 +16,11 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -72,7 +71,10 @@ class ConfigurationOwnershipTest {
 
     @Test
     void savesDistinctSettingsAlongsideTheFrameworkFiles() throws Exception {
-        Path base = Files.createDirectories(settingsDirectory(SeparateSettings.class));
+        Files.writeString(directory.resolve("app.json"), """
+            {"defaultLanguage": "en", "settingsBaseDir": "~/custom~settings"}
+            """);
+        Path base = Files.createDirectories(directory.resolve("custom~settings"));
         Files.writeString(base.resolve("first.json"), "{\"value\":\"one\",\"unused\":true}");
         Files.writeString(base.resolve("second.json"), "{\"value\":\"two\",\"unused\":true}");
 
@@ -86,6 +88,17 @@ class ConfigurationOwnershipTest {
         assertEquals("two", second.getStr("value"));
         assertTrue(Files.isRegularFile(base.resolve("keyMappings.json")));
         assertTrue(Files.isRegularFile(base.resolve("windowStatus.json")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "\"\"", "\"   \"", "{}"})
+    void keepsTheDefaultSettingsDirectoryWhenNoPathIsProvided(String value) {
+        AppConfig config = new AppConfig(SeparateSettings.class);
+        var defaultDirectory = config.getSettingsBaseDir();
+
+        config.load(new JSONObject("{\"settingsBaseDir\": " + value + "}"));
+
+        assertEquals(defaultDirectory, config.getSettingsBaseDir());
     }
 
     @ParameterizedTest
@@ -134,7 +147,7 @@ class ConfigurationOwnershipTest {
 
     private void assertAliasBehavior(Class<?> first, Class<?> second, boolean aliases) {
         AppConfig config = new AppConfig();
-        BeanUtil.fillBeanWithMap(Map.of("settingsBaseDir", directory.toFile()), config, true);
+        config.load(new JSONObject().set("settingsBaseDir", directory.toString()));
         if (aliases) {
             IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> ConfigurationFileOwners.validate(config, Set.of(first, second)));
@@ -152,8 +165,9 @@ class ConfigurationOwnershipTest {
     private String start(Class<?> entry, int exitCode) throws Exception {
         Path log = directory.resolve("application.log");
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        String classpath = directory + File.pathSeparator + System.getProperty("cwafx.test.classpath");
         Process application = new ProcessBuilder(java.toString(), "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-            "-Duser.home=" + directory, "-cp", System.getProperty("cwafx.test.classpath"),
+            "-Duser.home=" + directory, "-cp", classpath,
             Launcher.class.getName(), entry.getName())
             .directory(directory.toFile())
             .redirectErrorStream(true)

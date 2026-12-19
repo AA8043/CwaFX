@@ -134,7 +134,8 @@ public class UserSettings {
 应用停止时，框架在 JavaFX 线程采集设置、快捷键和窗口配置。JavaFX 退出后，启动线程写入这些快照，并在所有写入尝试结束后报告失败。
 
 自动映射只处理实际存在的实例字段。加载时通过无参构造器创建独立的设置草稿，优先调用对应的 setter，也可直接写入公开字段。构造器应为草稿创建独立的可变数据。
-解析和校验成功后，框架将 JSON 中对应的可写字段提交到原 Bean。保存时优先调用对应的 getter，也可直接读取公开字段。加载和保存都跳过 `@Autowired` 和 `transient` 字段，`final` 字段只在保存时读取。
+解析和校验成功后，框架将 JSON 中对应的可写字段提交到原 Bean。保存时优先调用对应的 getter，也可直接读取公开字段。加载和保存都跳过 `@Autowired`、`transient` 和 `org.a8043.cwaFX.annotations.settings.Ignore` 标记的字段，普通类的 `final` 字段只在保存时读取。
+嵌套字段支持无参 JavaBean、record 及其数组、集合和 Map。record 通过规范构造器加载，缺失、为 `null` 或标记 `@Ignore` 的组件使用 Java 类型默认值。`@Ignore` 也可标记 getter 或 setter，跳过对应的保存或加载操作。`File` 字段接受路径字符串，支持展开开头的 `~`。
 依赖构造参数、跨字段赋值或已有 Bean 状态的设置类可以使用自定义事务。
 
 自定义 `@Deserializer` 需要从原来的 `void deserialize(JSONObject)` 迁移到静态方法。解析和校验在该方法中完成，

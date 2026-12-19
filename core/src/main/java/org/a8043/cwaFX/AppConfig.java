@@ -1,19 +1,18 @@
 package org.a8043.cwaFX;
 
 import cn.hutool.json.JSONObject;
-import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.Setter;
+import org.a8043.cwaFX.internal.ConfigurationFieldInjector;
 
 import java.io.File;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Startup configuration loaded from the classpath resource {@code /app.json}.
  * Missing fields retain their defaults; values are read before application services are created.
  */
 @Getter
-@Setter(AccessLevel.PRIVATE)
 public class AppConfig {
     /**
      * BCP 47 language tag used at startup; defaults to the JVM locale.
@@ -42,7 +41,6 @@ public class AppConfig {
      */
     private boolean backupCorruptSettings = true;
     /** {@return the system tray defaults for this application} */
-    @Setter(AccessLevel.NONE)
     private SystemTrayConfig systemTray = new SystemTrayConfig(false, null, null);
 
     /**
@@ -62,12 +60,15 @@ public class AppConfig {
         settingsBaseDir = new File(System.getProperty("user.home"), ".cwafx/app-" + entryClass.getName());
     }
 
-    void loadSystemTray(Object value) {
-        if (value instanceof JSONObject tray) {
-            systemTray = new SystemTrayConfig(Boolean.TRUE.equals(tray.get("enabled")),
-                tray.get("icon") instanceof String icon ? icon : null,
-                tray.get("tooltip") instanceof String tooltip ? tooltip : null);
-        }
+    void load(JSONObject json) {
+        ConfigurationFieldInjector.injectAppConfig(json, this, Map.of(SystemTrayConfig.class, AppConfig::toSystemTray));
+    }
+
+    private static SystemTrayConfig toSystemTray(Object value) {
+        if (!(value instanceof JSONObject tray)) return null;
+        return new SystemTrayConfig(Boolean.TRUE.equals(tray.get("enabled")),
+            tray.get("icon") instanceof String icon ? icon : null,
+            tray.get("tooltip") instanceof String tooltip ? tooltip : null);
     }
 
     /** Selects a file within this application's configuration boundary. */

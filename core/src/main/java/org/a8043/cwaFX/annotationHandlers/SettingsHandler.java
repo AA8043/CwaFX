@@ -13,6 +13,7 @@ import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.Event;
 import org.a8043.cwaFX.events.InitEvent;
+import org.a8043.cwaFX.internal.ConfigurationFieldInjector;
 
 import java.lang.reflect.*;
 import java.util.List;
@@ -70,7 +71,7 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
             }
         }
 
-        return SettingsFields.serialize(bean);
+        return ConfigurationFieldInjector.serializeSettings(bean);
     }
 
     private static void applySettings(JSONObject json, Object bean, ConfigurationFile configuration,

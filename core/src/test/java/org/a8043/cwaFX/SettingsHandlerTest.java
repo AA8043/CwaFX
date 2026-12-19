@@ -7,6 +7,7 @@ import org.a8043.cwaFX.annotations.Settings;
 import org.a8043.cwaFX.annotations.bean.Autowired;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.settings.Deserializer;
+import org.a8043.cwaFX.annotations.settings.Ignore;
 import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.InitEvent;
@@ -16,12 +17,15 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -113,6 +117,98 @@ class SettingsHandlerTest {
         assertEquals("ACTIVE", saved.getJSONArray("modes").getStr(0));
         assertEquals("initial", saved.getStr("readOnly"));
         assertFalse(saved.containsKey("shadowed"));
+    }
+
+    @Test
+    void loadsAndSavesNestedBeansRecordsAndFiles(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("settings.json");
+        Files.writeString(file, """
+            {"profile":{"display_name":"  main  ","details":{"label":"concrete setter"},
+                        "internal":"override","dependency":{"secret":"old"},
+                        "readOnly":"override","writeOnly":"updated"},
+             "selection":{"profile":{"displayName":"selected"},"secret":"ignore"},
+             "history":[{"profile":{"displayName":"first"},"priority":1},
+                        {"profile":{"displayName":"second"},"priority":2}],
+             "profiles":{"z":{"displayName":"last"},"a":{"displayName":"first"}},
+             "sortedProfiles":{"42":{"displayName":"typed key"}},
+             "profileArray":[{"displayName":"array"}],
+             "recent":{"nested":[[{"profile":{"displayName":"nested"}}]]},
+             "folder":"~/custom~folder","folders":["relative", "~\\\\another"],"internal":"override"}
+            """);
+        RecordingCwaFX writer = new RecordingCwaFX();
+        setSettingsBaseDir(writer, directory);
+        SettingsHandler handler = new SettingsHandler();
+        Settings settings = NestedSettings.class.getAnnotation(Settings.class);
+
+        handler.onEvent(NestedSettings.class, settings, new InitEvent(1), writer.getContext());
+
+        NestedSettings bean = writer.getContext().findBean(NestedSettings.class, "");
+        assertNestedSettings(bean);
+        assertEquals("updated", bean.profile.getWriteOnly());
+        assertTrue(writer.corruptions.isEmpty());
+        handler.onEvent(NestedSettings.class, settings, new DestroyEvent(), writer.getContext());
+        JSONObject saved = new JSONObject(Files.readString(file));
+        assertFalse(saved.containsKey("internal"));
+        JSONObject profile = saved.getJSONObject("profile");
+        assertFalse(profile.containsKey("internal"));
+        assertFalse(profile.containsKey("dependency"));
+        assertFalse(profile.containsKey("writeOnly"));
+        assertEquals("read default", profile.getStr("readOnly"));
+        assertFalse(saved.getJSONObject("selection").containsKey("secret"));
+
+        RecordingCwaFX reader = new RecordingCwaFX();
+        setSettingsBaseDir(reader, directory);
+        handler.onEvent(NestedSettings.class, settings, new InitEvent(1), reader.getContext());
+
+        NestedSettings restored = reader.getContext().findBean(NestedSettings.class, "");
+        assertNestedSettings(restored);
+        assertEquals("write default", restored.profile.getWriteOnly());
+        assertTrue(reader.corruptions.isEmpty());
+    }
+
+    private static void assertNestedSettings(NestedSettings bean) {
+        assertEquals("main", bean.profile.getDisplayName());
+        assertEquals(new ProfileDetails("concrete setter"), bean.profile.getDetails());
+        assertEquals("unchanged", bean.profile.internal);
+        assertNull(bean.profile.dependency);
+        assertEquals("read default", bean.profile.getReadOnly());
+        assertEquals("selected", bean.selection.profile().getDisplayName());
+        assertEquals(0, bean.selection.priority());
+        assertEquals("record default", bean.selection.secret());
+        assertEquals(List.of("first", "second"), bean.history.stream().map(value -> value.profile().getDisplayName()).toList());
+        assertEquals(List.of("z", "a"), new ArrayList<>(bean.profiles.keySet()));
+        assertEquals("typed key", bean.sortedProfiles.get(42).getDisplayName());
+        assertEquals("array", bean.profileArray[0].getDisplayName());
+        assertEquals("nested", bean.recent.nested.getFirst().getFirst().profile().getDisplayName());
+        assertEquals(new File(System.getProperty("user.home"), "custom~folder"), bean.folder);
+        assertEquals(List.of(new File("relative"), new File(System.getProperty("user.home"), "another")), bean.folders);
+        assertEquals("unchanged", bean.internal);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"profile\":{\"displayName\":\" \"}",
+        "\"selection\":{\"profile\":{\"displayName\":\"valid\"},\"priority\":-1}",
+        "\"folder\":{}"
+    })
+    void invalidNestedValuesLeaveTheLiveSettingsUnchanged(String invalidField, @TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("settings.json"), "{\"value\":\"changed\"," + invalidField + "}");
+        RecordingCwaFX app = new RecordingCwaFX();
+        setSettingsBaseDir(app, directory);
+        AppContext context = app.getContext();
+        NestedSettings bean = context.getBean(NestedSettings.class, "");
+        Profile original = bean.profile;
+
+        new SettingsHandler().onEvent(NestedSettings.class, NestedSettings.class.getAnnotation(Settings.class),
+            new InitEvent(1), context);
+
+        assertEquals("default", bean.getValue());
+        assertSame(original, bean.profile);
+        assertNull(bean.selection);
+        assertNull(bean.folder);
+        assertEquals(1, app.corruptions.size());
+        assertInstanceOf(IllegalArgumentException.class, app.corruptions.getFirst().getCause());
+        assertTrue(app.corruptions.getFirst().isBackupCreated());
     }
 
     @ParameterizedTest
@@ -321,6 +417,87 @@ class SettingsHandlerTest {
     @Settings("settings.json")
     public static class CompatibleSettings extends SettingsBase<Mode> {
         private transient String shadowed = "subclass";
+    }
+
+    @Settings("settings.json")
+    public static class NestedSettings extends SavedSettings {
+        public Profile profile = new Profile();
+        public Selection<Profile> selection;
+        public List<Selection<Profile>> history;
+        public Map<String, Profile> profiles;
+        public TreeMap<Integer, Profile> sortedProfiles;
+        public Profile[] profileArray;
+        public RecentSelections recent;
+        public File folder;
+        public List<File> folders;
+        @Ignore
+        public String internal = "unchanged";
+    }
+
+    public static class Profile {
+        private String displayName = "default";
+        private Details details;
+        @Ignore
+        public String internal = "unchanged";
+        @Autowired
+        public SettingsDependency dependency;
+        private String readOnly = "read default";
+        private String writeOnly = "write default";
+
+        public String getDisplayName() {
+            return displayName;
+        }
+
+        public void setDisplayName(String displayName) {
+            if (displayName.isBlank()) throw new IllegalArgumentException("Missing profile name");
+            this.displayName = displayName.strip();
+        }
+
+        public Details getDetails() {
+            return details;
+        }
+
+        public void setDetails(ProfileDetails details) {
+            this.details = details;
+        }
+
+        public String getReadOnly() {
+            return readOnly;
+        }
+
+        @Ignore
+        public void setReadOnly(String readOnly) {
+            this.readOnly = readOnly;
+        }
+
+        @Ignore
+        public String getWriteOnly() {
+            return writeOnly;
+        }
+
+        public void setWriteOnly(String writeOnly) {
+            this.writeOnly = writeOnly;
+        }
+    }
+
+    public interface Details {
+    }
+
+    public record ProfileDetails(String label) implements Details {
+    }
+
+    private record Selection<T>(T profile, int priority, @Ignore String secret) {
+        private Selection {
+            if (priority < 0) throw new IllegalArgumentException("Negative priority");
+            secret = secret == null ? "record default" : secret;
+        }
+    }
+
+    public static class Recent<T> {
+        public List<List<T>> nested;
+    }
+
+    public static class RecentSelections extends Recent<Selection<Profile>> {
     }
 
     private static class RecordingCwaFX extends CwaFX {

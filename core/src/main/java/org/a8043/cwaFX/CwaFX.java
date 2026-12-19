@@ -1,6 +1,5 @@
 package org.a8043.cwaFX;
 
-import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.convert.AbstractConverter;
 import cn.hutool.core.convert.ConverterRegistry;
 import cn.hutool.core.io.IoUtil;
@@ -142,8 +141,7 @@ public class CwaFX {
 
         try (InputStream input = clazz.getResourceAsStream("/app.json")) {
             JSONObject json = new JSONObject(IoUtil.readUtf8(Objects.requireNonNull(input, "Missing /app.json")));
-            config.loadSystemTray(json.remove("systemTray"));
-            BeanUtil.fillBeanWithMap(json, config, true);
+            config.load(json);
             startupProgress = StartupProgressReporter.fromAppConfig(json);
         } catch (Exception e) {
             log.error("Error reading app.json configuration file.", e);
@@ -474,8 +472,8 @@ public class CwaFX {
     }
 
     static {
+        // Preserve Hutool File conversion for applications using custom settings parsers.
         String userHome = System.getProperty("user.home");
-
         ConverterRegistry.getInstance().putCustom(File.class, new AbstractConverter<File>() {
             @Override
             protected File convertInternal(Object value) {
