@@ -1,5 +1,6 @@
 package org.a8043.cwaFX;
 
+import org.a8043.cwaFX.i18n.I18n;
 import org.junit.jupiter.api.Test;
 
 import java.util.Locale;

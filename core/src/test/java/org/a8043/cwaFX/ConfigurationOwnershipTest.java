@@ -7,7 +7,7 @@ import org.a8043.cwaFX.configurationfixture.duplicate.DuplicateSettings;
 import org.a8043.cwaFX.configurationfixture.separate.SeparateSettings;
 import org.a8043.cwaFX.configurationfixture.shortcuts.ShortcutSettings;
 import org.a8043.cwaFX.configurationfixture.window.PlacementSettings;
-import org.a8043.cwaFX.keyMapping.KeyMappings;
+import org.a8043.cwaFX.keymapping.KeyMappings;
 import org.a8043.cwaFX.window.WindowCreator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -146,15 +146,16 @@ class ConfigurationOwnershipTest {
     }
 
     private void assertAliasBehavior(Class<?> first, Class<?> second, boolean aliases) {
-        AppConfig config = new AppConfig();
+        CwaFX app = new CwaFX(ConfigurationOwnershipTest.class, new String[0]);
+        AppConfig config = app.getConfig();
         config.load(new JSONObject().set("settingsBaseDir", directory.toString()));
         if (aliases) {
             IllegalStateException failure = assertThrows(IllegalStateException.class,
-                () -> ConfigurationFileOwners.validate(config, Set.of(first, second)));
+                () -> app.validateConfigurationOwners(Set.of(first, second)));
             assertTrue(failure.getMessage().contains(first.getName()), failure::getMessage);
             assertTrue(failure.getMessage().contains(second.getName()), failure::getMessage);
         } else {
-            assertDoesNotThrow(() -> ConfigurationFileOwners.validate(config, Set.of(first, second)));
+            assertDoesNotThrow(() -> app.validateConfigurationOwners(Set.of(first, second)));
         }
     }
 

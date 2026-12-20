@@ -2,7 +2,8 @@ package org.a8043.cwaFX;
 
 import cn.hutool.json.JSONObject;
 import lombok.Getter;
-import org.a8043.cwaFX.internal.ConfigurationFieldInjector;
+import org.a8043.cwaFX.config.ConfigurationFieldInjector;
+import org.a8043.cwaFX.config.ConfigurationFile;
 
 import java.io.File;
 import java.util.Locale;

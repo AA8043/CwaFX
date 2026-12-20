@@ -2,13 +2,13 @@ package org.a8043.cwaFX.startupprogressfixture;
 
 import javafx.application.Platform;
 import org.a8043.cwaFX.CwaFX;
-import org.a8043.cwaFX.StartupProgress;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
 import org.a8043.cwaFX.annotations.bean.OnEvent;
 import org.a8043.cwaFX.annotations.bean.OnFXThread;
 import org.a8043.cwaFX.annotations.view.FxmlView;
 import org.a8043.cwaFX.navigation.PageRegistry;
+import org.a8043.cwaFX.startup.StartupProgress;
 import org.a8043.cwaFX.startupprogressfixture.empty.EmptyApplication;
 import org.a8043.cwaFX.userEvent.Event;
 
@@ -40,7 +40,7 @@ public final class StartupApplication {
     }
 
     @Bean
-    @FxmlView(value = "startupFixture", fxml = "org/a8043/cwaFX/annotationHandlers/FxmlViewHandlerTest.fxml")
+    @FxmlView(value = "startupFixture", fxml = "org/a8043/cwaFX/annotationhandlers/FxmlViewHandlerTest.fxml")
     public static class Session {
         private boolean initialized;
         private StartupProgress progress;

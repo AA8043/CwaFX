@@ -19,14 +19,14 @@ import javafx.scene.text.Font;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 import lombok.Getter;
-import org.a8043.cwaFX.I18n;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.commands.CommandContext;
 import org.a8043.cwaFX.commands.CommandPalette;
 import org.a8043.cwaFX.commands.CommandRegistry;
 import org.a8043.cwaFX.components.MaterialButton;
 import org.a8043.cwaFX.events.KeyPressEvent;
-import org.a8043.cwaFX.keyMapping.KeyMappings;
+import org.a8043.cwaFX.i18n.I18n;
+import org.a8043.cwaFX.keymapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.navigation.WindowNavigation;
 

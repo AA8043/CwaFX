@@ -22,9 +22,9 @@ import javafx.scene.layout.VBox;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.a8043.cwaFX.CwaPlatform;
-import org.a8043.cwaFX.I18n;
 import org.a8043.cwaFX.components.MaterialButton;
 import org.a8043.cwaFX.components.MaterialTextField;
+import org.a8043.cwaFX.i18n.I18n;
 import org.a8043.cwaFX.tasks.Tasks;
 
 import java.util.*;

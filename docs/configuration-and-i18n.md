@@ -187,7 +187,7 @@ import cn.hutool.json.JSONObject;
 import org.a8043.cwaFX.annotations.Settings;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.settings.Deserializer;
-import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
+import org.a8043.cwaFX.config.SettingsUpdate;
 
 @Bean
 @Settings("settings.json")

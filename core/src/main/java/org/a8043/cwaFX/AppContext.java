@@ -6,13 +6,13 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
-import org.a8043.cwaFX.annotationHandlers.BeanHandler;
-import org.a8043.cwaFX.annotationHandlers.ServiceHandler;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
+import org.a8043.cwaFX.container.*;
 import org.a8043.cwaFX.events.NewBeanEvent;
 import org.a8043.cwaFX.navigation.PageDefinition;
 import org.a8043.cwaFX.navigation.PageRegistry;
+import org.a8043.cwaFX.startup.StartupProgressReporter;
 import org.a8043.cwaFX.window.Window;
 
 import java.lang.reflect.Constructor;
@@ -615,7 +615,7 @@ public class AppContext {
     @SuppressWarnings("unchecked")
     public <T> List<T> getServices(Class<T> serviceInterface) {
         Objects.requireNonNull(serviceInterface, "Service interface must not be null.");
-        List<?> services = ServiceHandler.findList(this, serviceInterface);
+        List<?> services = ServiceRegistry.findList(this, serviceInterface);
         return services == null ? List.of() : (List<T>) services;
     }
 
@@ -870,7 +870,7 @@ public class AppContext {
                 if (progress != null && annotation != null && annotation.single() && !methods.isEmpty()) {
                     progress.initializeBean(bean, methods);
                 } else {
-                    methods.forEach(method -> BeanHandler.invokeInitializer(method, bean, null));
+                    methods.forEach(method -> BeanLifecycle.invokeInitializer(method, bean, null));
                 }
             }
             return null;

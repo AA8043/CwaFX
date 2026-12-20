@@ -119,6 +119,7 @@ public class GreetingService {
 - [`docs/window-title-bars.md`](docs/window-title-bars.md)：Windows 原生标题栏换肤与 JavaFX 自定义标题栏迁移
 - [`docs/interface-and-tasks.md`](docs/interface-and-tasks.md)：窗口、FXML、模态框、通知和后台任务
 - [`docs/configuration-and-i18n.md`](docs/configuration-and-i18n.md)：`app.json`、设置文件、语言资源和快捷键
+- [`docs/package-structure.md`](docs/package-structure.md)：包职责、依赖边界与包路径迁移说明
 
 ## 构建和测试
 

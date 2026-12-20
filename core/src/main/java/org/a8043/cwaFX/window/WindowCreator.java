@@ -10,8 +10,13 @@ import javafx.stage.Stage;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
-import org.a8043.cwaFX.*;
+import org.a8043.cwaFX.AppContext;
+import org.a8043.cwaFX.CwaFX;
+import org.a8043.cwaFX.config.ConfigurationFile;
+import org.a8043.cwaFX.config.JsonFileStore;
+import org.a8043.cwaFX.container.BeanKey;
 import org.a8043.cwaFX.events.DestroyEvent;
+import org.a8043.cwaFX.i18n.I18n;
 
 import java.util.ArrayList;
 import java.util.List;

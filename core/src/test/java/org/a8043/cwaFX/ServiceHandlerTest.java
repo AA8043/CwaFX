@@ -3,6 +3,7 @@ package org.a8043.cwaFX;
 import org.a8043.cwaFX.annotations.bean.Autowired;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Service;
+import org.a8043.cwaFX.container.BeanKey;
 import org.a8043.cwaFX.events.InitEvent;
 import org.junit.jupiter.api.Test;
 

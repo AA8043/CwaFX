@@ -11,6 +11,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import org.a8043.cwaFX.commands.*;
 import org.a8043.cwaFX.components.MaterialButton;
+import org.a8043.cwaFX.i18n.I18n;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.window.WindowCreator;
 import org.junit.jupiter.api.BeforeAll;

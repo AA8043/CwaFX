@@ -9,15 +9,24 @@ import javafx.application.Platform;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.a8043.cwaFX.StartupProgressReporter.Stage;
-import org.a8043.cwaFX.annotationHandlers.AnnotationHandler;
 import org.a8043.cwaFX.commands.CommandRegistry;
+import org.a8043.cwaFX.config.ConfigurationCorruptedEvent;
+import org.a8043.cwaFX.config.ConfigurationFile;
+import org.a8043.cwaFX.config.ConfigurationFileOwners;
+import org.a8043.cwaFX.config.JsonFileStore;
+import org.a8043.cwaFX.container.BeanKey;
+import org.a8043.cwaFX.container.Classes;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.Event;
 import org.a8043.cwaFX.events.InitEvent;
-import org.a8043.cwaFX.internal.PluginClassLoader;
-import org.a8043.cwaFX.keyMapping.KeyMappings;
+import org.a8043.cwaFX.internal.plugin.AppPlugins;
+import org.a8043.cwaFX.internal.plugin.PluginClassLoader;
+import org.a8043.cwaFX.keymapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
+import org.a8043.cwaFX.spi.AnnotationHandler;
+import org.a8043.cwaFX.startup.StartupProgressReporter;
+import org.a8043.cwaFX.startup.StartupProgressReporter.Stage;
+import org.a8043.cwaFX.state.NodesStateRecorder;
 import org.a8043.cwaFX.tasks.Tasks;
 import org.a8043.cwaFX.tray.TrayService;
 import org.a8043.cwaFX.userEvent.EventPublisher;
@@ -177,7 +186,7 @@ public class CwaFX {
             configurationOwners = new HashSet<>(scannedClasses);
             configurationOwners.addAll(appPlugins.classes());
         }
-        ConfigurationFileOwners.validate(config, configurationOwners);
+        validateConfigurationOwners(configurationOwners);
 
         context.addBean(new BeanKey(CwaFX.class, "CwaFX"), this);
         context.addBean(new BeanKey(AppContext.class, "AppContext"), context);
@@ -211,6 +220,18 @@ public class CwaFX {
             throw new IllegalStateException("Unable to start JavaFX", startupFailure);
         }
         initializeComponents(scannedClasses);
+    }
+
+    void validateConfigurationOwners(Set<Class<?>> scannedClasses) {
+        Map<ConfigurationFile, Class<?>> declarations = new LinkedHashMap<>();
+        declarations.put(config.keyMappingsFile(), KeyMappings.class);
+        declarations.put(config.windowStatusFile(), WindowCreator.class);
+        declarations.put(config.configurationFile(NodesStateRecorder.FILE_NAME), NodesStateRecorder.class);
+        scannedClasses.stream().filter(type -> type.isAnnotationPresent(org.a8043.cwaFX.annotations.Settings.class))
+            .sorted(Comparator.comparing(Class::getName))
+            .forEach(type -> declarations.put(
+                config.configurationFile(type.getAnnotation(org.a8043.cwaFX.annotations.Settings.class).value()), type));
+        ConfigurationFileOwners.validate(declarations);
     }
 
     private void initializeComponents(Set<Class<?>> scannedClasses) {

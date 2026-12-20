@@ -75,7 +75,7 @@ new CommandParameter("mode", "模式", CommandParameter.Type.ENUM,
 ```java
 import org.a8043.cwaFX.commands.CommandContext;
 import org.a8043.cwaFX.CwaPlatform;
-import org.a8043.cwaFX.I18n;
+import org.a8043.cwaFX.i18n.I18n;
 import java.util.Map;
 
 commands.execute("app.open-page", Map.of("page", "homePage"), new CommandContext(window))
@@ -133,7 +133,7 @@ menuItem.setOnAction(event -> window.showCommandPalette());
 快捷键沿用现有注册机制，以下代码位于具有 `keyMappings` 和 `window` 字段的应用 Bean 中：
 
 ```java
-keyMappings.add(new org.a8043.cwaFX.keyMapping.KeyMapping(
+keyMappings.add(new org.a8043.cwaFX.keymapping.KeyMapping(
     "app.command-palette",
     new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.P,
         javafx.scene.input.KeyCombination.SHORTCUT_DOWN,

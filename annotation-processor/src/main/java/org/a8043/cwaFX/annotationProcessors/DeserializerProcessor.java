@@ -2,7 +2,7 @@ package org.a8043.cwaFX.annotationProcessors;
 
 import com.google.auto.service.AutoService;
 import org.a8043.cwaFX.annotations.settings.Deserializer;
-import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
+import org.a8043.cwaFX.config.SettingsUpdate;
 
 import javax.annotation.processing.*;
 import javax.lang.model.SourceVersion;

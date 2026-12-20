@@ -1,6 +1,7 @@
 package org.a8043.cwaFX.annotations.settings;
 
 import cn.hutool.json.JSONObject;
+import org.a8043.cwaFX.config.SettingsUpdate;
 
 import java.lang.annotation.*;
 

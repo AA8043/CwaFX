@@ -5,6 +5,7 @@ import javafx.scene.control.SplitPane;
 import javafx.scene.layout.Pane;
 import org.a8043.cwaFX.annotations.Settings;
 import org.a8043.cwaFX.nodestatefixture.NodeStateApplication;
+import org.a8043.cwaFX.state.NodesStateRecorder;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -111,7 +112,7 @@ class NodesStateRecorderTest {
     @Test
     void reservesTheStateFileForTheRecorder() {
         var failure = assertThrows(IllegalStateException.class,
-            () -> ConfigurationFileOwners.validate(application().getConfig(), Set.of(CollidingSettings.class)));
+            () -> application().validateConfigurationOwners(Set.of(CollidingSettings.class)));
         assertTrue(failure.getMessage().contains("nodesState.json"));
         assertTrue(failure.getMessage().contains(NodesStateRecorder.class.getName()));
     }

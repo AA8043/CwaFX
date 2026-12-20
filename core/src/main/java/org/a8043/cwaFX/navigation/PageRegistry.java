@@ -1,7 +1,7 @@
 package org.a8043.cwaFX.navigation;
 
 import javafx.scene.Node;
-import org.a8043.cwaFX.BeanKey;
+import org.a8043.cwaFX.container.BeanKey;
 
 import java.util.Map;
 import java.util.Objects;

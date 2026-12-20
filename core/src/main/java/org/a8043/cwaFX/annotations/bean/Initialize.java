@@ -1,6 +1,6 @@
 package org.a8043.cwaFX.annotations.bean;
 
-import org.a8043.cwaFX.StartupProgress;
+import org.a8043.cwaFX.startup.StartupProgress;
 
 import java.lang.annotation.*;
 

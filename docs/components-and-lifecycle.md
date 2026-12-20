@@ -67,6 +67,8 @@ Bean 注册后再次尝试注入。
 
 ```java
 
+import org.a8043.cwaFX.startup.StartupProgress;
+
 @Bean
 public class Session {
     @Initialize

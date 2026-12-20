@@ -2,6 +2,7 @@ package org.a8043.cwaFX;
 
 import javafx.application.Platform;
 import org.a8043.cwaFX.annotations.bean.*;
+import org.a8043.cwaFX.container.BeanKey;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.InitEvent;
 import org.a8043.cwaFX.events.NewBeanEvent;

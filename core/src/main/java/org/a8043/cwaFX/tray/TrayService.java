@@ -11,10 +11,8 @@ import org.a8043.cwaFX.AppContext;
 import org.a8043.cwaFX.CwaFX;
 import org.a8043.cwaFX.events.DestroyEvent;
 
-import java.awt.AWTError;
-import java.awt.AWTException;
-import java.awt.Color;
-import java.awt.EventQueue;
+import javax.imageio.ImageIO;
+import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.IOException;
@@ -22,7 +20,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import javax.imageio.ImageIO;
 
 /**
  * Manages the application's system tray icon. Call its methods on the JavaFX application thread.

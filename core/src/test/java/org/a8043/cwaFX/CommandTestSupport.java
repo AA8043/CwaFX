@@ -2,7 +2,9 @@ package org.a8043.cwaFX;
 
 import javafx.application.Platform;
 import org.a8043.cwaFX.commands.CommandRegistry;
-import org.a8043.cwaFX.keyMapping.KeyMappings;
+import org.a8043.cwaFX.container.BeanKey;
+import org.a8043.cwaFX.i18n.I18n;
+import org.a8043.cwaFX.keymapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.tasks.Tasks;
 import org.a8043.cwaFX.window.WindowCreator;

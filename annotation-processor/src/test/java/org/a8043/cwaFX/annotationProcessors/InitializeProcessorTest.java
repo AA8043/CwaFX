@@ -19,7 +19,7 @@ class InitializeProcessorTest extends ProcessorTestSupport {
     @Test
     void acceptsStartupProgressOnSingletons() throws Exception {
         compile("""
-            import org.a8043.cwaFX.StartupProgress;
+            import org.a8043.cwaFX.startup.StartupProgress;
             import org.a8043.cwaFX.annotations.bean.*;
             @Bean class TestCase {
                 @Initialize @OnFXThread private void initialize(StartupProgress progress) {}
@@ -36,7 +36,7 @@ class InitializeProcessorTest extends ProcessorTestSupport {
     })
     void rejectsUnsupportedStartupProgressSignatures(String declaration) throws Exception {
         compile("""
-                    import org.a8043.cwaFX.StartupProgress;
+                    import org.a8043.cwaFX.startup.StartupProgress;
                     import org.a8043.cwaFX.annotations.bean.*;
                     """ + declaration, new InitializeProcessor()).assertError("a single StartupProgress parameter on a singleton @Bean");
     }

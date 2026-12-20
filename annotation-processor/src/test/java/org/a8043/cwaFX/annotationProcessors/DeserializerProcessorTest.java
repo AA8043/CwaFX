@@ -8,7 +8,7 @@ class DeserializerProcessorTest extends ProcessorTestSupport {
         compile("""
             import cn.hutool.json.JSONObject;
             import org.a8043.cwaFX.annotations.settings.Deserializer;
-            import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
+            import org.a8043.cwaFX.config.SettingsUpdate;
             class TestCase {
                 @Deserializer private static SettingsUpdate<TestCase> load(JSONObject json) { return bean -> {}; }
                 static class Other {
@@ -63,7 +63,7 @@ class DeserializerProcessorTest extends ProcessorTestSupport {
         compile("""
             import cn.hutool.json.JSONObject;
             import org.a8043.cwaFX.annotations.settings.Deserializer;
-            import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
+            import org.a8043.cwaFX.config.SettingsUpdate;
             class TestCase {
                 @Deserializer static SettingsUpdate<String> load(JSONObject json) { return null; }
             }
@@ -87,7 +87,7 @@ class DeserializerProcessorTest extends ProcessorTestSupport {
         compile("""
             import cn.hutool.json.JSONObject;
             import org.a8043.cwaFX.annotations.settings.Deserializer;
-            import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
+            import org.a8043.cwaFX.config.SettingsUpdate;
             class Base {
                 @Deserializer static SettingsUpdate<Base> load(JSONObject json) { return bean -> {}; }
             }

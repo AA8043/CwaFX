@@ -11,8 +11,8 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
-import org.a8043.cwaFX.I18n;
 import org.a8043.cwaFX.components.MaterialButton;
+import org.a8043.cwaFX.i18n.I18n;
 
 import java.util.*;
 import java.util.function.Supplier;

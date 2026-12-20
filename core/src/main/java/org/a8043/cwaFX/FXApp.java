@@ -5,6 +5,7 @@ import javafx.application.Platform;
 import javafx.stage.Stage;
 import lombok.AccessLevel;
 import lombok.Getter;
+import org.a8043.cwaFX.i18n.I18n;
 
 import java.util.Locale;
 

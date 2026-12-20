@@ -2,18 +2,20 @@ package org.a8043.cwaFX;
 
 import javafx.scene.Node;
 import javafx.scene.shape.Rectangle;
-import org.a8043.cwaFX.annotationHandlers.AnnotationHandler;
 import org.a8043.cwaFX.annotations.bean.Autowired;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
+import org.a8043.cwaFX.container.BeanKey;
+import org.a8043.cwaFX.container.FieldAccessor;
 import org.a8043.cwaFX.events.Event;
 import org.a8043.cwaFX.events.InitEvent;
 import org.a8043.cwaFX.events.NewBeanEvent;
+import org.a8043.cwaFX.spi.AnnotationHandler;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
-import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 

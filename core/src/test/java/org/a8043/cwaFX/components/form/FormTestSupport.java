@@ -3,9 +3,9 @@ package org.a8043.cwaFX.components.form;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
-import org.a8043.cwaFX.BeanKey;
 import org.a8043.cwaFX.CwaFX;
-import org.a8043.cwaFX.I18n;
+import org.a8043.cwaFX.container.BeanKey;
+import org.a8043.cwaFX.i18n.I18n;
 import org.a8043.cwaFX.tasks.Tasks;
 
 import java.util.Locale;

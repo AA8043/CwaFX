@@ -1,5 +1,7 @@
 package org.a8043.cwaFX;
 
+import org.a8043.cwaFX.container.BeanKey;
+import org.a8043.cwaFX.container.FieldAccessor;
 import org.a8043.cwaFX.events.NewBeanEvent;
 import org.junit.jupiter.api.Test;
 

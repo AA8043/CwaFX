@@ -3,9 +3,9 @@ package org.a8043.cwaFX.examples;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
-import org.a8043.cwaFX.keyMapping.KeyMapping;
-import org.a8043.cwaFX.keyMapping.KeyMappings;
-import org.a8043.cwaFX.keyMapping.KeyMappingsEditor;
+import org.a8043.cwaFX.keymapping.KeyMapping;
+import org.a8043.cwaFX.keymapping.KeyMappings;
+import org.a8043.cwaFX.keymapping.KeyMappingsEditor;
 
 /** Compiled example. Call on FX and close the returned editor when its page is disposed. */
 public final class KeyMappingExamples {

@@ -1,9 +1,9 @@
 package org.a8043.cwaFX.annotationProcessors;
 
 import com.google.auto.service.AutoService;
-import org.a8043.cwaFX.StartupProgress;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.Initialize;
+import org.a8043.cwaFX.startup.StartupProgress;
 
 import javax.annotation.processing.*;
 import javax.lang.model.SourceVersion;
