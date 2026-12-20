@@ -115,6 +115,46 @@ progress.setTooltip(new Tooltip("下载进度"));
 
 `TasksView` 已使用此组件展示任务进度，继续直接绑定 Task 的进度属性。
 
+## BusyPane 忙碌容器
+
+`BusyPane` 包装一个 `content` 节点，默认不忙碌。设置 `busy=true` 后，内容上方立即显示不透明度为 60%
+的白色遮罩，顶部显示横向铺满、默认高 4px 的不确定 `MaterialProgressBar`。切换状态不改变内容位置或容器首选尺寸，
+不忙碌、隐藏或移出场景时进度动画停止。无需加载框架主题即可使用。
+
+```java
+BusyPane pane = new BusyPane(content);
+pane.setBusy(true);
+pane.setBusy(false);
+
+// 随后台任务的运行状态显示忙碌效果。
+pane.busyProperty().bind(task.runningProperty());
+```
+
+忙碌时阻止内容的鼠标、键盘、滚动及触摸操作，内容不能获得焦点；容器外的控件仍可操作。
+内部父容器负责禁用内容，不会修改内容自身的 `disable` 属性或绑定；退出忙碌后仍保留原有禁用状态。
+`contentProperty()` 支持绑定、替换内容及设置为 `null`，可伸缩内容在自身尺寸约束内填充可用区域，其他内容居中。
+构造组件、设置属性及操作内容均应在 JavaFX 应用线程进行。
+
+FXML 可直接嵌套一个内容节点：
+
+```xml
+<?import org.a8043.cwaFX.components.BusyPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.control.Label?>
+<BusyPane xmlns:fx="http://javafx.com/fxml/1" fx:id="busyPane" busy="false">
+    <VBox><Label text="内容"/></VBox>
+</BusyPane>
+```
+
+样式入口为 `.busy-pane`、`.busy-pane:busy`、`.busy-pane-overlay` 和 `.busy-pane-progress-bar`。
+例如调整遮罩颜色：
+
+```css
+.busy-pane > .busy-pane-overlay {
+    -fx-background-color: rgba(255, 255, 255, 0.6);
+}
+```
+
 ## MaterialSwitch 开关
 
 `MaterialSwitch` 与 `MaterialSpinner` 一样直接继承 `Region`，无需额外样式表即可使用。
