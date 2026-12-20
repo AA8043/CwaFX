@@ -12,6 +12,7 @@
 | `settingsBaseDir`    | 路径   | `~/.cwafx/app-<入口类全名>` | 设置文件的基础目录，支持 `~` |
 | `sharedSettingsDirectory` | 布尔值 | `false` | 使用安全目录句柄访问预建的共享配置目录 |
 | `cancelTasksOnShutdown` | 布尔值 | `true` | 关闭任务服务时中断线程池并取消跟踪中的任务；`false` 时让已提交任务继续执行 |
+| `appPlugin` | 对象 | `{"enabled": false, "dir": "./plugins"}` | 应用插件的启动选项 |
 
 `defaultLanguage` 传给 `Locale.forLanguageTag`，必须使用 BCP 47 标签，如 `zh-CN`、`en-US`。
 不要填写 `zh_CN`；下划线格式用于资源文件名，不用于这个配置字段。
@@ -35,6 +36,46 @@
 - `tooltip` 是提示文字。省略或设置为空字符串时关闭提示。
 
 托盘是否可用取决于 JDK 和当前桌面环境。应用可通过 `TrayService` 查询注册状态，并在运行时更新图标、提示和菜单。 [系统托盘接入示例](interface-and-tasks.md#系统托盘)
+
+## 应用插件
+
+在 `app.json` 中启用插件。省略 `dir` 时使用应用工作目录下的 `./plugins`。
+
+```json
+{
+  "appPlugin": {
+    "enabled": true,
+    "dir": "./plugins"
+  }
+}
+```
+
+把插件 JAR 直接放在该目录中。每个 JAR 根目录都须包含 UTF-8 编码的 `plugin.json`，内容须为一个 JSON 对象。插件类和应用类一起参与 Bean 创建、依赖注入和生命周期回调。各 JAR 使用独立的类加载器，共用宿主提供的 API 和依赖。把私有依赖打包进插件 JAR。
+
+启用后，应用入口包或其子包必须声明且只声明一个 `@AppPluginConfig` 类，插件目录为空时同样适用。该类需要公开无参构造器和 `@Bean(single = false)`。框架以 JAR 文件名（含 `.jar`）为 Bean 名创建一个实例，把整个 `plugin.json` 对象绑定到该实例。字段由宿主定义，例如下列配置类可读取 `{"displayName": "导出工具"}`。
+
+```java
+import org.a8043.cwaFX.annotations.AppPluginConfig;
+import org.a8043.cwaFX.annotations.AppPluginConfigChecker;
+import org.a8043.cwaFX.annotations.bean.Bean;
+
+@AppPluginConfig
+@Bean(single = false)
+public class PluginConfig {
+    public String displayName;
+
+    @AppPluginConfigChecker
+    private void checkDisplayName() throws Exception {
+        if (displayName == null || displayName.isBlank()) {
+            throw new Exception("displayName 必填");
+        }
+    }
+}
+```
+
+配置字段使用与 `@Settings` 相同的转换、setter、`@Ignore` 和可选的 `@Deserializer`。Bean 注入和绑定完成后，框架在 `@Initialize` 之前按方法名运行配置类直接声明的所有 `@AppPluginConfigChecker` 无参 `void` 实例方法。校验异常会终止启动。框架只在启动时读取 `plugin.json`。
+
+启动后可通过 `context.findBeanExact(PluginConfig.class, "export.jar")` 查找配置。JAR 文件名也用于加载和配置错误的诊断。
 
 ## 启动进度
 

@@ -7,15 +7,16 @@ import org.a8043.cwaFX.AppContext;
 import org.a8043.cwaFX.ConfigurationFile;
 import org.a8043.cwaFX.JsonFileStore;
 import org.a8043.cwaFX.annotations.Settings;
-import org.a8043.cwaFX.annotations.settings.Deserializer;
 import org.a8043.cwaFX.annotations.settings.Serializer;
 import org.a8043.cwaFX.annotations.settings.SettingsUpdate;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.Event;
 import org.a8043.cwaFX.events.InitEvent;
+import org.a8043.cwaFX.internal.ConfigurationBinding;
 import org.a8043.cwaFX.internal.ConfigurationFieldInjector;
 
-import java.lang.reflect.*;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Set;
 
@@ -76,17 +77,10 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
 
     private static void applySettings(JSONObject json, Object bean, ConfigurationFile configuration,
                                       Class<?> clazz, AppContext context) {
-        List<Method> deserializers = context.getClasses().getMethods(clazz, Deserializer.class);
-        if (deserializers.size() > 1) {
-            throw new IllegalStateException("Multiple @Deserializer methods found in " + clazz);
-        }
-
-        Method deserializer = deserializers.isEmpty() ? null : deserializers.getFirst();
-        if (deserializer != null) validateDeserializer(deserializer, clazz);
-        Object draft = deserializer == null ? newSettingsDraft(bean.getClass()) : null;
+        var reader = ConfigurationBinding.reader(clazz, bean.getClass());
         SettingsUpdate<Object> update;
         try {
-            update = deserializer == null ? SettingsFields.prepare(json, draft) : parseUpdate(deserializer, json);
+            update = reader.read(json);
         } catch (InvocationTargetException | RuntimeException exception) {
             Throwable failure = exception instanceof InvocationTargetException invocation
                 ? invocation.getTargetException()
@@ -98,46 +92,9 @@ public class SettingsHandler implements AnnotationHandler<Settings> {
             log.warn("Ignoring invalid settings for {}", clazz.getName(), failure);
             return;
         } catch (IllegalAccessException exception) {
-            throw new IllegalStateException("Unable to invoke @Deserializer method " + deserializer, exception);
+            throw new IllegalStateException("Unable to invoke @Deserializer in " + clazz.getName(), exception);
         }
         context.commitSettingsUpdate(() -> update.apply(bean));
-    }
-
-    private static void validateDeserializer(Method method, Class<?> clazz) {
-        if (method.getParameterCount() != 1 || method.getParameterTypes()[0] != JSONObject.class) {
-            throw new IllegalStateException("@Deserializer method " + method + " must accept a single JSONObject parameter");
-        }
-        if (!Modifier.isStatic(method.getModifiers()) || !returnsUpdateFor(method, clazz)) {
-            throw new IllegalStateException("@Deserializer method " + method
-                                            + " must be static and return SettingsUpdate<" + clazz.getSimpleName() + ">");
-        }
-        method.setAccessible(true);
-    }
-
-    private static boolean returnsUpdateFor(Method method, Class<?> clazz) {
-        if (!(method.getGenericReturnType() instanceof ParameterizedType result)
-            || result.getRawType() != SettingsUpdate.class) return false;
-        Type target = result.getActualTypeArguments()[0];
-        return (target instanceof ParameterizedType parameterized ? parameterized.getRawType() : target) == clazz;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static SettingsUpdate<Object> parseUpdate(Method method, JSONObject json)
-        throws InvocationTargetException, IllegalAccessException {
-        SettingsUpdate<Object> update = (SettingsUpdate<Object>) method.invoke(null, json);
-        if (update == null) throw new IllegalStateException("@Deserializer returned no settings update: " + method);
-        return update;
-    }
-
-    private static Object newSettingsDraft(Class<?> type) {
-        try {
-            Constructor<?> constructor = type.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            return constructor.newInstance();
-        } catch (ReflectiveOperationException exception) {
-            throw new IllegalStateException("Unable to create an independent settings draft for " + type.getName()
-                                            + "; provide a no-argument constructor or a transactional @Deserializer", exception);
-        }
     }
 
     @Override

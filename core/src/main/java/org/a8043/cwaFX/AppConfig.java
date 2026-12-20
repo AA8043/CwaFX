@@ -42,6 +42,8 @@ public class AppConfig {
     private boolean backupCorruptSettings = true;
     /** {@return the system tray defaults for this application} */
     private SystemTrayConfig systemTray = new SystemTrayConfig(false, null, null);
+    /** {@return the startup options for application plugins} */
+    private AppPlugin appPlugin = new AppPlugin(false, null);
 
     /**
      * Startup tray configuration.
@@ -51,6 +53,18 @@ public class AppConfig {
      * @param tooltip the optional tooltip text
      */
     public record SystemTrayConfig(boolean enabled, String icon, String tooltip) { }
+
+    /**
+     * Startup options for application plugins.
+     *
+     * @param enabled whether to load plugin JARs at startup
+     * @param dir the directory containing plugin JARs, relative to the working directory if needed
+     */
+    public record AppPlugin(boolean enabled, File dir) {
+        public AppPlugin {
+            if (dir == null) dir = new File("./plugins");
+        }
+    }
 
     public AppConfig() {
         this(AppConfig.class);

@@ -15,6 +15,7 @@ import org.a8043.cwaFX.commands.CommandRegistry;
 import org.a8043.cwaFX.events.DestroyEvent;
 import org.a8043.cwaFX.events.Event;
 import org.a8043.cwaFX.events.InitEvent;
+import org.a8043.cwaFX.internal.PluginClassLoader;
 import org.a8043.cwaFX.keyMapping.KeyMappings;
 import org.a8043.cwaFX.navigation.PageRegistry;
 import org.a8043.cwaFX.tasks.Tasks;
@@ -24,6 +25,7 @@ import org.a8043.cwaFX.userEvent.UserEventWrapper;
 import org.a8043.cwaFX.window.WindowCreator;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.util.*;
@@ -97,6 +99,8 @@ public class CwaFX {
     private final Set<String> corruptionEvents = new HashSet<>();
     private boolean startupEventsDispatched;
     private boolean userEventsClosed;
+    private AppPlugins appPlugins;
+    private boolean fxLauncherStarted;
 
     private record ConfigurationWrite(ConfigurationFile file, String json) {
         void write() {
@@ -106,7 +110,14 @@ public class CwaFX {
 
     private record AnnotationCallback(Class<?> clazz, Annotation annotation, AnnotationHandler<Annotation> handler) {
         void invoke(Event event, AppContext context) {
-            handler.onEvent(clazz, annotation, event, context);
+            try {
+                handler.onEvent(clazz, annotation, event, context);
+            } catch (RuntimeException | LinkageError failure) {
+                if (event instanceof InitEvent && clazz.getClassLoader() instanceof PluginClassLoader loader) {
+                    throw AppPlugins.failure(loader.jar(), "unable to initialize " + clazz.getName(), failure);
+                }
+                throw failure;
+            }
         }
     }
 
@@ -130,6 +141,12 @@ public class CwaFX {
         } catch (RuntimeException | Error failure) {
             closeUserEvents();
             context.failInitialization(failure);
+            try {
+                if (fxLauncherStarted) Platform.exit();
+                else if (appPlugins != null) appPlugins.close();
+            } catch (IOException | RuntimeException cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
             throw failure;
         } finally {
             startupProgress = null;
@@ -152,7 +169,13 @@ public class CwaFX {
         // Discover settings owners before constructing services that read configuration.
         log.info("Scanning classes...");
         Set<Class<?>> scannedClasses = ClassUtil.scanPackage(clazz.getPackageName());
-        ConfigurationFileOwners.validate(config, scannedClasses);
+        Set<Class<?>> configurationOwners = scannedClasses;
+        if (config.getAppPlugin().enabled()) {
+            appPlugins = AppPlugins.discover(config.getAppPlugin().dir().toPath(), scannedClasses, clazz.getClassLoader());
+            configurationOwners = new HashSet<>(scannedClasses);
+            configurationOwners.addAll(appPlugins.classes());
+        }
+        ConfigurationFileOwners.validate(config, configurationOwners);
 
         context.addBean(new BeanKey(CwaFX.class, "CwaFX"), this);
         context.addBean(new BeanKey(AppContext.class, "AppContext"), context);
@@ -165,64 +188,62 @@ public class CwaFX {
         Thread fxThread = new Thread(this::launchFx, "cwafx-javafx-launcher");
         fxThread.setDaemon(false);
         fxThread.start();
+        fxLauncherStarted = true;
         try {
             if (!fxLoadLatch.await(30, TimeUnit.SECONDS)) {
                 IllegalStateException timeout = new IllegalStateException("Timed out waiting for JavaFX to start");
                 signalFxLoadFailure(timeout);
-                try {
-                    Platform.exit();
-                } catch (IllegalStateException exitFailure) {
-                    timeout.addSuppressed(exitFailure);
-                }
                 throw timeout;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RuntimeException("Interrupted while waiting for JavaFX to start", e);
+            var failure = new IllegalStateException("Interrupted while waiting for JavaFX to start", e);
+            signalFxLoadFailure(failure);
+            throw failure;
         }
         Throwable startupFailure = fxLoadFailure.get();
         if (startupFailure != null) {
             if (startupFailure instanceof RuntimeException runtimeException) throw runtimeException;
             throw new IllegalStateException("Unable to start JavaFX", startupFailure);
         }
-        try {
-            context.addBean(new BeanKey(FXApp.class, "FXApp"), FXApp.getInstance());
-            Tasks tasks = new Tasks(this);
-            context.addBean(new BeanKey(Tasks.class, "Tasks"), tasks);
-            context.addBean(new BeanKey(CommandRegistry.class, "CommandRegistry"), new CommandRegistry(this, tasks));
-            TrayService tray = context.callOnFxThread(() -> new TrayService(this));
-            context.addBean(new BeanKey(TrayService.class, "TrayService"), tray);
-            if (config.getSystemTray().enabled()) context.callOnFxThread(tray::enable);
+        initializeComponents(scannedClasses);
+    }
 
-            reportStage(Stage.CLASS_SCAN);
-            scannedClasses.forEach(c ->
-                context.getClasses().register(c, Arrays.asList(c.getAnnotations())));
+    private void initializeComponents(Set<Class<?>> scannedClasses) {
+        context.addBean(new BeanKey(FXApp.class, "FXApp"), FXApp.getInstance());
+        Tasks tasks = new Tasks(this);
+        context.addBean(new BeanKey(Tasks.class, "Tasks"), tasks);
+        context.addBean(new BeanKey(CommandRegistry.class, "CommandRegistry"), new CommandRegistry(this, tasks));
+        TrayService tray = context.callOnFxThread(() -> new TrayService(this));
+        context.addBean(new BeanKey(TrayService.class, "TrayService"), tray);
+        if (config.getSystemTray().enabled()) context.callOnFxThread(tray::enable);
 
-            reportStage(Stage.BEAN_CREATION);
-            log.info("Initializing for the first time...");
-            notifyEvent(new InitEvent(0));
+        reportStage(Stage.CLASS_SCAN);
+        scannedClasses.forEach(c ->
+            context.getClasses().register(c, Arrays.asList(c.getAnnotations())));
+        if (appPlugins != null) appPlugins.registerClasses(context.getClasses());
 
-            reportStage(Stage.DEPENDENCY_INJECTION);
-            log.info("Initializing for the second time...");
-            notifyEvent(new InitEvent(1));
+        reportStage(Stage.BEAN_CREATION);
+        log.info("Initializing for the first time...");
+        notifyEvent(new InitEvent(0));
 
-            reportStage(Stage.BEAN_INITIALIZATION);
-            if (startupProgress != null) startupProgress.scheduleBeans(context.pendingStartupSingletons());
-            log.info("Initializing for the third time...");
-            notifyEvent(new InitEvent(2));
+        reportStage(Stage.DEPENDENCY_INJECTION);
+        log.info("Initializing for the second time...");
+        notifyEvent(new InitEvent(1));
 
-            reportStage(Stage.FINALIZATION);
-            log.info("Initialization for the fourth time...");
-            notifyEvent(new InitEvent(3));
+        reportStage(Stage.BEAN_INITIALIZATION);
+        if (startupProgress != null) startupProgress.scheduleBeans(context.pendingStartupSingletons());
+        log.info("Initializing for the third time...");
+        notifyEvent(new InitEvent(2));
 
-            dispatchPendingUserEvents();
+        reportStage(Stage.FINALIZATION);
+        log.info("Initialization for the fourth time...");
+        notifyEvent(new InitEvent(3));
 
-            log.info("Done starting application.");
-            if (startupProgress != null) startupProgress.complete();
-        } catch (RuntimeException | Error failure) {
-            Platform.exit();
-            throw failure;
-        }
+        dispatchPendingUserEvents();
+
+        log.info("Done starting application.");
+        if (startupProgress != null) startupProgress.complete();
     }
 
     private void reportStage(Stage stage) {
@@ -245,6 +266,13 @@ public class CwaFX {
                 }
             }
             shutdownWrites = List.of();
+            if (appPlugins != null) {
+                try {
+                    appPlugins.close();
+                } catch (IOException failure) {
+                    failures.add(failure);
+                }
+            }
         }
         if (!failures.isEmpty()) throw aggregateFailures(failures);
     }
@@ -273,8 +301,14 @@ public class CwaFX {
         log.debug("Notifying event: {}", event.getClass().getName());
         boolean destroying = event instanceof DestroyEvent;
         List<Throwable> failures = new ArrayList<>();
+        if (appPlugins != null && event instanceof InitEvent init && init.getSequence() == 0) {
+            appPlugins.createConfigurations(context);
+        }
         for (AnnotationCallback callback : callbacksFor(event.getClass())) {
             runEventCallback(destroying, failures, () -> callback.invoke(event, context));
+        }
+        if (appPlugins != null && event instanceof InitEvent init && init.getSequence() == 1) {
+            appPlugins.configure(context);
         }
         onEventList.forEach(listener -> runEventCallback(destroying, failures, () -> listener.accept(event)));
         if (destroying && dispatchingDestroy) {
