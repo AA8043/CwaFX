@@ -433,6 +433,10 @@
     -fx-padding: 0;
 }
 
+.material-progress-bar .track {
+    -fx-background-color: #44474f;
+}
+
 /* 滑块 */
 
 .slider .track {

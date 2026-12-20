@@ -1,0 +1,30 @@
+.progress-bar.material-progress-bar {
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+    -fx-border-width: 0;
+    -fx-min-height: 4px;
+    -fx-pref-height: 4px;
+    -fx-max-height: 4px;
+}
+
+.material-progress-bar .track {
+    -fx-background-color: #e0e3e7;
+    -fx-background-insets: 0;
+    -fx-background-radius: 2px;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-effect: null;
+}
+
+.material-progress-bar .bar {
+    -fx-background-color: -fx-accent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 2px;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-effect: null;
+}
+
+.material-progress-bar:disabled {
+    -fx-opacity: 0.38;
+}

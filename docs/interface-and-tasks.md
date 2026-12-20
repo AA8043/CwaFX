@@ -63,6 +63,58 @@ Form 异步提交期间使用该加载状态，取消按钮仍可请求取消任
 框架中的按钮均使用 `MaterialButton`。`Form.getSubmitButton()` 和 `getCancelButton()` 返回该类型，
 接收这些返回值的变量和 FXML 控制器字段应使用 `MaterialButton` 或适用的父类型。
 
+## MaterialProgressBar 进度条
+
+`MaterialProgressBar` 继承 JavaFX `ProgressBar`，保留 `progressProperty()`、`isIndeterminate()`、
+`INDETERMINATE_PROGRESS`、Tooltip、尺寸设置、CSS、FXML 和无障碍接口。无参构造默认显示不确定进度；
+传入初始进度时直接显示该值。默认轨道高 4px、圆角 2px，首选宽度 200px，可随布局横向伸展，支持 RTL。
+组件自带默认样式，无需加载框架主题；框架明暗主题提供对应轨道配色。
+
+```java
+MaterialProgressBar progress = new MaterialProgressBar(0);
+progress.setMaxWidth(Double.MAX_VALUE);
+progress.progressProperty().bind(downloadTask.progressProperty());
+progress.setAnimationDuration(Duration.millis(200));
+progress.setTooltip(new Tooltip("下载进度"));
+```
+
+`getProgress()` 返回最新目标值，显示宽度通过 Material 3 easing tokens 平滑插值，不会改写绑定源。
+高频更新在每帧合并读取，最多每 50ms 从当前显示位置重定向一次；始终只维护一段插值，避免动画队列积压。
+默认插值时长为 200ms，因此更新停止后约 250ms 加一帧内到达最终值。进度回退同样平滑处理。
+`animationDurationProperty()` 支持绑定；零时长立即同步确定进度，`null`、负值、未知或无限时长使用默认值。
+
+负进度进入不确定模式，两段指示条以 1800ms 周期错相追逐：从左侧进入并拉伸，在右侧收缩离开，
+完全离开裁剪区域后循环。两种模式之间进行 150ms 淡入淡出，不确定转确定时从零平滑增长到最新目标。
+大于 1 的进度绘制为满格，NaN 绘制为零，原始属性值保持原生语义。
+
+`animatedProperty()` 默认为 `true`。设为 `false` 时立即显示目标进度，不确定模式显示静态指示条。
+隐藏组件、隐藏祖先、移出场景或关闭窗口会停止计时；隐藏期间确定进度同步最新目标，不确定模式保留相位，
+重新显示时恢复。已完成的确定进度不占用动画计时器。
+
+```css
+.material-progress-bar {
+    -fx-progress-animated: true;
+    -fx-progress-animation-duration: 200ms;
+    -fx-accent: #4a90d9;
+}
+.material-progress-bar .track {
+    -fx-background-color: #e0e3e7;
+}
+.material-progress-bar .bar {
+    -fx-background-color: #4a90d9;
+}
+```
+
+保留原生 `progress-bar` 样式类，同时提供 `material-progress-bar`。内部 `.track` 为轨道，所有指示条
+共享 `.bar`，可用 `.determinate-bar`、`.primary-bar` 和 `.secondary-bar` 分别定制。
+
+```xml
+<?import org.a8043.cwaFX.components.MaterialProgressBar?>
+<MaterialProgressBar progress="0.35" animated="true" prefWidth="240"/>
+```
+
+`TasksView` 已使用此组件展示任务进度，继续直接绑定 Task 的进度属性。
+
 ## MaterialSwitch 开关
 
 `MaterialSwitch` 与 `MaterialSpinner` 一样直接继承 `Region`，无需额外样式表即可使用。

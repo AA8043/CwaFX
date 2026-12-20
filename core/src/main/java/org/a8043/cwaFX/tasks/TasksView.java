@@ -6,10 +6,10 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
-import javafx.scene.control.ProgressBar;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import org.a8043.cwaFX.components.MaterialButton;
+import org.a8043.cwaFX.components.MaterialProgressBar;
 
 /**
  * A view that displays a list of tasks.
@@ -32,7 +32,7 @@ public class TasksView extends ListView<Task<?>> {
 
     private static class TaskBox extends HBox {
         public TaskBox(Task<?> task) {
-            ProgressBar progressBar = new ProgressBar() {{
+            MaterialProgressBar progressBar = new MaterialProgressBar() {{
                 setMaxWidth(Double.MAX_VALUE);
                 progressProperty().bind(task.progressProperty());
             }};
