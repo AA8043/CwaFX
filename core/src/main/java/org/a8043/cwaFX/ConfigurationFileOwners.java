@@ -26,6 +26,7 @@ final class ConfigurationFileOwners {
         ConfigurationFileOwners owners = new ConfigurationFileOwners();
         owners.declare(config.keyMappingsFile(), KeyMappings.class);
         owners.declare(config.windowStatusFile(), WindowCreator.class);
+        owners.declare(config.configurationFile(NodesStateRecorder.FILE_NAME), NodesStateRecorder.class);
         scannedClasses.stream().filter(type -> type.isAnnotationPresent(Settings.class))
             .sorted(Comparator.comparing(Class::getName))
             .forEach(type -> owners.declare(config.configurationFile(type.getAnnotation(Settings.class).value()), type));

@@ -91,6 +91,8 @@ public class CwaFX {
     private volatile boolean dispatchingDestroy;
     private List<ConfigurationWrite> collectingWrites;
     private volatile List<ConfigurationWrite> shutdownWrites = List.of();
+    private volatile boolean startupSucceeded;
+    private NodesStateRecorder nodesStateRecorder;
     private final List<FrameworkListener> onEventList = new CopyOnWriteArrayList<>();
     private final Map<Class<?>, List<AnnotationCallback>> eventCallbacks = new HashMap<>();
     private long indexedRevision = -1;
@@ -183,6 +185,8 @@ public class CwaFX {
         context.addBean(new BeanKey(PageRegistry.class, "PageRegistry"), new PageRegistry());
         context.addBean(new BeanKey(EventPublisher.class, "EventPublisher"), new EventPublisher(this));
         context.addBean(new BeanKey(KeyMappings.class, "KeyMappings"), new KeyMappings(this));
+        nodesStateRecorder = new NodesStateRecorder(this);
+        context.addBean(new BeanKey(NodesStateRecorder.class, "NodesStateRecorder"), nodesStateRecorder);
 
         log.info("Starting JavaFX application...");
         Thread fxThread = new Thread(this::launchFx, "cwafx-javafx-launcher");
@@ -244,6 +248,7 @@ public class CwaFX {
 
         log.info("Done starting application.");
         if (startupProgress != null) startupProgress.complete();
+        startupSucceeded = true;
     }
 
     private void reportStage(Stage stage) {
@@ -301,6 +306,9 @@ public class CwaFX {
         log.debug("Notifying event: {}", event.getClass().getName());
         boolean destroying = event instanceof DestroyEvent;
         List<Throwable> failures = new ArrayList<>();
+        if (destroying && dispatchingDestroy && nodesStateRecorder != null) {
+            runEventCallback(true, failures, () -> nodesStateRecorder.close(startupSucceeded));
+        }
         if (appPlugins != null && event instanceof InitEvent init && init.getSequence() == 0) {
             appPlugins.createConfigurations(context);
         }

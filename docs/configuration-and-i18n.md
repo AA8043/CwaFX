@@ -164,7 +164,7 @@ public class UserSettings {
 
 `@Settings` 接受相对于 `settingsBaseDir` 的文件路径，可包含普通子目录。目录内的符号链接和 Windows 目录联接会被拒绝。已有的目录内文件继续沿用原路径。升级前如有文件保存在目录外，请先将文件移入 `settingsBaseDir`，再将注解改为相对路径。
 
-每个 `@Settings` 类必须使用独立的配置文件。配置根目录下的 `keyMappings.json` 和 `windowStatus.json` 由框架保留。多个来源指向同一目标时，启动会在读取这些文件之前失败，错误会列出来源及其路径。
+每个 `@Settings` 类必须使用独立的配置文件。配置根目录下的 `keyMappings.json`、`windowStatus.json` 和 `nodesState.json` 由框架保留。多个来源指向同一目标时，启动会在读取这些文件之前失败，错误会列出来源及其路径。
 
 从旧版本升级且原先省略了 `settingsBaseDir` 时，请在启动前将工作目录中的 `@Settings` 文件、`keyMappings.json` 和 `windowStatus.json` 复制到 `~/.cwafx/app-<入口类全名>`，并保留相对路径。也可以显式将 `settingsBaseDir` 指向原目录。嵌套入口类使用 JVM 类名，例如 `com.example.Outer$App`。
 
