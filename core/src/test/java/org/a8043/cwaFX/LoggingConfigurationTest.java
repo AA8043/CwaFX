@@ -14,23 +14,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LoggingConfigurationTest {
     @Test
-    void hostExceptionsAreQuietByDefaultAndCanBeEnabledByTheHost(@TempDir Path directory) throws Exception {
+    void hostExceptionsAreLoggedByDefaultAndCanBeDisabledByTheHost(@TempDir Path directory) throws Exception {
         String standard = launch(directory, null);
         assertTrue(standard.contains("Configuration probe visible"));
         assertFalse(standard.contains("Configuration probe debug"));
-        assertFalse(standard.contains("sensitive-exception-marker"));
+        assertTrue(standard.contains("java.lang.IllegalStateException: sensitive-exception-marker"));
         assertFalse(Files.exists(directory.resolve(".simpleCode")));
 
         Path configuration = directory.resolve("host-log4j2.xml");
         Files.writeString(configuration, """
             <Configuration>
               <Appenders>
-                <Console name="host"><PatternLayout pattern="%msg%n%ex{full}"/></Console>
+                <Console name="host"><PatternLayout alwaysWriteExceptions="false" pattern="%msg%n"/></Console>
               </Appenders>
               <Loggers><Root level="info"><AppenderRef ref="host"/></Root></Loggers>
             </Configuration>
             """);
-        assertTrue(launch(directory, configuration).contains("sensitive-exception-marker"));
+        String customized = launch(directory, configuration);
+        assertTrue(customized.contains("Configuration probe visible"));
+        assertFalse(customized.contains("sensitive-exception-marker"));
     }
 
     private static String launch(Path directory, Path configuration) throws Exception {
