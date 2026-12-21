@@ -9,11 +9,12 @@ import java.util.*;
 /**
  * Resolves localized messages from application and framework resource bundles.
  * Application keys override framework keys; bundles are initialized during JavaFX startup.
+ * Before startup, framework messages are available in the JVM's default locale.
  */
 @Slf4j
 public class I18n {
     private static ResourceBundle appBundle;
-    private static ResourceBundle frameworkBundle;
+    private static ResourceBundle frameworkBundle = loadFrameworkBundle(Locale.getDefault());
     /**
      * Combined application and framework bundle for FXML loaders; use after application startup.
      */
@@ -21,14 +22,14 @@ public class I18n {
     private static final ResourceBundle bundle = new ResourceBundle() {
         @Override
         protected Object handleGetObject(String key) {
-            return appBundle.containsKey(key) ? appBundle.getObject(key) : frameworkBundle.getObject(key);
+            return appBundle != null && appBundle.containsKey(key)
+                ? appBundle.getObject(key) : frameworkBundle.getObject(key);
         }
 
         @Override
         public Enumeration<String> getKeys() {
-            Set<String> keys = new HashSet<>();
-            keys.addAll(appBundle.keySet());
-            keys.addAll(frameworkBundle.keySet());
+            Set<String> keys = new HashSet<>(frameworkBundle.keySet());
+            if (appBundle != null) keys.addAll(appBundle.keySet());
             return Collections.enumeration(keys);
         }
     };

@@ -13,6 +13,7 @@ import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -24,15 +25,18 @@ import javafx.scene.layout.VBox;
 import javafx.scene.shape.Rectangle;
 import javafx.util.Callback;
 import javafx.util.Duration;
+import org.a8043.cwaFX.i18n.I18n;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 
 /**
  * A wizard that asks the application for each next page and restores previous pages from history.
+ * The application can switch the forward button to an asynchronous finish action.
  * Keep page nodes under the wizard's ownership while they are current or in its history.
  * Construct and use on the JavaFX application thread.
  */
@@ -41,13 +45,19 @@ public class Wizard extends VBox {
     private static final double SLIDE_DISTANCE = 16;
 
     private final StackPane pageHolder = new StackPane();
-    private final MaterialButton previousButton = new MaterialButton("Previous");
-    private final MaterialButton nextButton = new MaterialButton("Next");
+    private final MaterialButton previousButton = new MaterialButton(I18n.get("wizard.previous"));
+    private final MaterialButton nextButton = new MaterialButton();
     private final Deque<Node> previousPages = new ArrayDeque<>();
 
     private final ObjectProperty<Callback<Node, CompletionStage<? extends Node>>> nextPageProvider =
         new SimpleObjectProperty<>(this, "nextPageProvider");
+    private final BooleanProperty finishMode = new SimpleBooleanProperty(this, "finishMode");
+    private final ObjectProperty<Callback<Node, CompletionStage<Void>>> finishAction =
+        new SimpleObjectProperty<>(this, "finishAction");
+    private final ObjectProperty<Runnable> onFinished = new SimpleObjectProperty<>(this, "onFinished");
     private final BooleanProperty nextAllowed = new SimpleBooleanProperty(this, "nextAllowed", true);
+    private final StringProperty nextText = new SimpleStringProperty(this, "nextText", I18n.get("wizard.next"));
+    private final StringProperty finishText = new SimpleStringProperty(this, "finishText", I18n.get("wizard.finish"));
     private final ReadOnlyObjectWrapper<Node> currentPage = new ReadOnlyObjectWrapper<>(this, "currentPage");
     private final ReadOnlyBooleanWrapper busy = new ReadOnlyBooleanWrapper(this, "busy");
     private final ReadOnlyObjectWrapper<Throwable> lastError = new ReadOnlyObjectWrapper<>(this, "lastError");
@@ -79,8 +89,10 @@ public class Wizard extends VBox {
         previousButton.setOnAction(event -> goBack());
         nextButton.getStyleClass().add("wizard-next");
         nextButton.setVariant(MaterialButton.Variant.FILLED);
-        nextButton.disableProperty().bind(busy.or(nextAllowed.not()).or(nextPageProvider.isNull()));
-        nextButton.setOnAction(event -> requestNextPage());
+        nextButton.textProperty().bind(Bindings.when(finishMode).then(finishText).otherwise(nextText));
+        nextButton.disableProperty().bind(busy.or(nextAllowed.not()).or(
+            Bindings.when(finishMode).then(finishAction.isNull()).otherwise(nextPageProvider.isNull())));
+        nextButton.setOnAction(event -> activateForwardButton());
 
         HBox navigation = new HBox(8, previousButton, nextButton);
         navigation.getStyleClass().add("wizard-navigation");
@@ -94,7 +106,7 @@ public class Wizard extends VBox {
     }
 
     /**
-     * Sets the callback invoked with the current page on the JavaFX application thread.
+     * Sets the callback invoked in Next mode with the current page on the JavaFX application thread.
      * The callback returns promptly with a stage for a detached page, or with a stage that
      * completes with {@code null} to stay on the current page. The stage may complete on any thread.
      *
@@ -114,21 +126,83 @@ public class Wizard extends VBox {
         return nextPageProvider;
     }
 
-    /** {@return whether the application allows forward navigation} */
+    /** {@return whether the forward button is in Finish mode} */
+    public final boolean isFinishMode() {
+        return finishMode.get();
+    }
+
+    /**
+     * Selects the text and action of the forward button. The mode can be bound to the current page.
+     *
+     * @param enabled whether the button shows Finish and invokes the finish action
+     */
+    public final void setFinishMode(boolean enabled) {
+        finishMode.set(enabled);
+    }
+
+    /** {@return the bindable finish mode, initially false} */
+    public final BooleanProperty finishModeProperty() {
+        return finishMode;
+    }
+
+    /**
+     * Sets the callback invoked in Finish mode with the current page on the JavaFX application thread.
+     * The callback returns promptly with a non-null stage, which may complete on any thread.
+     * While the stage is pending, the wizard is busy. A failure is reported through {@link #lastErrorProperty()}.
+     * Successful completion keeps the current page and history and invokes the handler from
+     * {@link #onFinishedProperty()}, if configured.
+     *
+     * @param action the callback, or {@code null} to disable the forward button in Finish mode
+     */
+    public final void setFinishAction(Callback<Node, CompletionStage<Void>> action) {
+        finishAction.set(action);
+    }
+
+    /** {@return the finish action, or null when unset} */
+    public final Callback<Node, CompletionStage<Void>> getFinishAction() {
+        return finishAction.get();
+    }
+
+    /** {@return the bindable property for the finish action} */
+    public final ObjectProperty<Callback<Node, CompletionStage<Void>>> finishActionProperty() {
+        return finishAction;
+    }
+
+    /**
+     * Sets an optional handler that runs on the JavaFX application thread after a successful finish action
+     * and after the busy state is cleared. The handler can close the window or change the view.
+     *
+     * @param handler the success handler, or {@code null} to clear it
+     */
+    public final void setOnFinished(Runnable handler) {
+        onFinished.set(handler);
+    }
+
+    /** {@return the finish success handler, or null when unset} */
+    public final Runnable getOnFinished() {
+        return onFinished.get();
+    }
+
+    /** {@return the bindable property for the finish success handler} */
+    public final ObjectProperty<Runnable> onFinishedProperty() {
+        return onFinished;
+    }
+
+    /** {@return whether the application allows the forward button to be used} */
     public final boolean isNextAllowed() {
         return nextAllowed.get();
     }
 
     /**
-     * Controls whether the application allows forward navigation.
+     * Controls whether the application allows the forward button in both modes.
      *
-     * @param allowed whether forward navigation is allowed when the wizard is idle and has a provider
+     * @param allowed whether the button is allowed when the wizard is idle and the selected action is configured
      */
     public final void setNextAllowed(boolean allowed) {
         nextAllowed.set(allowed);
     }
 
-    /** {@return the bindable property for whether the application allows forward navigation, initially true} */
+    /** {@return whether the application allows the forward button, as a bindable property initially true} */
     public final BooleanProperty nextAllowedProperty() {
         return nextAllowed;
     }
@@ -143,7 +217,7 @@ public class Wizard extends VBox {
         return currentPage.getReadOnlyProperty();
     }
 
-    /** {@return whether the wizard is waiting for a page or animating a switch} */
+    /** {@return whether the wizard is waiting for a page or finish action, or animating a page switch} */
     public final boolean isBusy() {
         return busy.get();
     }
@@ -153,51 +227,75 @@ public class Wizard extends VBox {
         return busy.getReadOnlyProperty();
     }
 
-    /** {@return the most recent navigation failure, or null if none occurred since navigation began} */
+    /** {@return the most recent navigation or finish failure, or null if the latest operation has no failure} */
     public final Throwable getLastError() {
         return lastError.get();
     }
 
-    /** {@return the read-only navigation failure, cleared when a new navigation begins} */
+    /** {@return the read-only navigation or finish failure, cleared when a new operation begins} */
     public final ReadOnlyObjectProperty<Throwable> lastErrorProperty() {
         return lastError.getReadOnlyProperty();
     }
 
-    /** {@return the bindable text of the Previous button} */
+    /** {@return the bindable text of the Previous button, initialized from {@code wizard.previous}} */
     public final StringProperty previousTextProperty() {
         return previousButton.textProperty();
     }
 
-    /** {@return the bindable text of the Next button} */
+    /** {@return the bindable text of the forward button in Next mode, initialized from {@code wizard.next}} */
     public final StringProperty nextTextProperty() {
-        return nextButton.textProperty();
+        return nextText;
     }
 
-    private void requestNextPage() {
+    /** {@return the bindable text of the forward button in Finish mode, initialized from {@code wizard.finish}} */
+    public final StringProperty finishTextProperty() {
+        return finishText;
+    }
+
+    private void activateForwardButton() {
         if (isBusy() || nextButton.isDisabled()) return;
-        Callback<Node, CompletionStage<? extends Node>> provider = getNextPageProvider();
+
+        if (isFinishMode()) {
+            request(getFinishAction(), ignored -> completeFinish(), "Finish action");
+        } else {
+            request(getNextPageProvider(), this::completeNextPage, "Next-page provider");
+        }
+    }
+
+    private <T> void request(Callback<Node, ? extends CompletionStage<? extends T>> action,
+                             Consumer<T> onSuccess, String actionName) {
         Node page = getCurrentPage();
-        beginNavigation();
+        beginOperation();
         try {
-            CompletionStage<? extends Node> result = Objects.requireNonNull(provider.call(page),
-                "Next-page provider must return a CompletionStage");
-            result.whenComplete((nextPage, failure) -> Platform.runLater(() -> {
-                if (failure != null) failNavigation(failure);
-                else if (nextPage == null) busy.set(false);
-                else switchPage(nextPage, true);
+            CompletionStage<? extends T> result = Objects.requireNonNull(action.call(page),
+                actionName + " must return a CompletionStage");
+            result.whenComplete((value, failure) -> Platform.runLater(() -> {
+                if (failure != null) failOperation(failure);
+                else onSuccess.accept(value);
             }));
         } catch (RuntimeException failure) {
-            failNavigation(failure);
+            failOperation(failure);
         }
+    }
+
+    private void completeNextPage(Node nextPage) {
+        if (nextPage == null) busy.set(false);
+        else switchPage(nextPage, true);
+    }
+
+    private void completeFinish() {
+        Runnable handler = getOnFinished();
+        busy.set(false);
+        if (handler != null) handler.run();
     }
 
     private void goBack() {
         if (isBusy() || previousButton.isDisabled()) return;
-        beginNavigation();
+        beginOperation();
         switchPage(previousPages.getFirst(), false);
     }
 
-    private void beginNavigation() {
+    private void beginOperation() {
         busy.set(true);
         lastError.set(null);
     }
@@ -206,7 +304,7 @@ public class Wizard extends VBox {
         try {
             installPage(page);
         } catch (IllegalArgumentException failure) {
-            failNavigation(failure);
+            failOperation(failure);
             return;
         }
         if (forward) previousPages.push(getCurrentPage());
@@ -228,7 +326,7 @@ public class Wizard extends VBox {
         pageHolder.getChildren().setAll(page);
     }
 
-    private void failNavigation(Throwable failure) {
+    private void failOperation(Throwable failure) {
         Throwable cause = failure instanceof CompletionException && failure.getCause() != null
             ? failure.getCause() : failure;
         lastError.set(cause);

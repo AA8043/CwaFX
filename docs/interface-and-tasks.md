@@ -155,6 +155,35 @@ FXML 可直接嵌套一个内容节点：
 }
 ```
 
+## Wizard 向导
+
+`Wizard` 由应用通过 `nextPageProvider` 提供下一页，返回时复用原有页面节点。应用可以将
+`finishModeProperty()` 绑定到末页判断，让同一个按钮在末页显示「完成」，返回上一页后恢复「下一步」。
+
+```java
+Wizard wizard = new Wizard(detailsPage);
+wizard.setNextPageProvider(page -> CompletableFuture.completedFuture(confirmationPage));
+wizard.finishModeProperty().bind(Bindings.createBooleanBinding(
+    () -> wizard.getCurrentPage() == confirmationPage, wizard.currentPageProperty()));
+
+wizard.setFinishAction(page -> {
+    var data = readFormData();
+    return CompletableFuture.runAsync(() -> save(data), saveExecutor);
+});
+wizard.setOnFinished(stage::close);
+```
+
+创建 Wizard 时，按钮文案通过 `I18n` 读取 `wizard.previous`、`wizard.next` 和 `wizard.finish`。框架内置英文和简体中文，
+应用可在 `languages/messages*.properties` 中覆盖这些键，或直接设置、绑定 `previousTextProperty()`、`nextTextProperty()`
+和 `finishTextProperty()`。CwaFX 启动时读取 `app.json` 中的 `defaultLanguage`。独立使用 Wizard 时默认采用 JVM 语言。
+
+`setFinishAction` 注册的回调在 JavaFX 应用线程读取当前页，并返回 `CompletionStage<Void>`。示例在回调中读取表单，
+再把保存交给应用的执行器。提交期间向导显示忙碌遮罩并禁用两个导航按钮。成功时保留当前页和历史，等忙碌状态解除后
+在 JavaFX 应用线程调用 `onFinished`。应用可在这里关闭窗口或切换视图。
+
+提交失败时可通过 `lastErrorProperty()` 展示错误，用户可以重试。`nextAllowedProperty()` 可绑定到表单校验结果，
+同时控制「下一步」和「完成」。对应模式的回调未配置时，按钮处于禁用状态。
+
 ## MaterialSwitch 开关
 
 `MaterialSwitch` 与 `MaterialSpinner` 一样直接继承 `Region`，无需额外样式表即可使用。
