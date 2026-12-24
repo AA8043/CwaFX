@@ -1,0 +1,105 @@
+.material-combo-box,
+.material-combo-box-popup {
+    -cwa-combo-surface: #ffffff;
+    -cwa-combo-menu-surface: #ffffff;
+    -cwa-combo-outline: #b9c2d0;
+    -cwa-combo-text: #333333;
+    -cwa-combo-prompt: #667285;
+    -cwa-combo-accent: #4a90d9;
+    -cwa-combo-hover: #eaf3fb;
+    -cwa-combo-selected: #d4e4f8;
+}
+
+.combo-box.material-combo-box {
+    -fx-min-height: 40px;
+    -fx-padding: 0;
+    -fx-background-color: -cwa-combo-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6px;
+    -fx-border-color: -cwa-combo-outline;
+    -fx-border-radius: 6px;
+    -fx-border-width: 1px;
+    -fx-opacity: 1;
+}
+
+.combo-box.material-combo-box:hover {
+    -fx-border-color: -cwa-combo-prompt;
+}
+
+.combo-box.material-combo-box:focused,
+.combo-box.material-combo-box:showing {
+    -fx-border-color: -cwa-combo-accent;
+}
+
+.combo-box.material-combo-box:disabled {
+    -fx-border-color: -cwa-combo-outline;
+    -fx-opacity: 0.38;
+}
+
+.combo-box.material-combo-box > .arrow-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0 12px;
+}
+
+.combo-box.material-combo-box > .arrow-button > .arrow {
+    -fx-background-color: -cwa-combo-prompt;
+    -fx-background-insets: 0;
+}
+
+.combo-box.material-combo-box:showing > .arrow-button > .arrow,
+.combo-box.material-combo-box:focused > .arrow-button > .arrow {
+    -fx-background-color: -cwa-combo-accent;
+}
+
+.combo-box.material-combo-box > .list-cell,
+.combo-box.material-combo-box > .text-field {
+    -fx-padding: 0 0 0 12px;
+    -fx-background-color: transparent;
+    -fx-border-width: 0;
+    -fx-effect: null;
+    -fx-text-fill: -cwa-combo-text;
+}
+
+.combo-box.material-combo-box > .text-field {
+    -fx-prompt-text-fill: -cwa-combo-prompt;
+    -fx-highlight-fill: -cwa-combo-selected;
+    -fx-highlight-text-fill: -cwa-combo-text;
+}
+
+.combo-box.material-combo-box > .list-cell:empty {
+    -fx-text-fill: -cwa-combo-prompt;
+}
+
+.list-view.material-combo-box-popup {
+    -fx-padding: 4px;
+    -fx-background-color: -cwa-combo-menu-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6px;
+    -fx-border-color: -cwa-combo-outline;
+    -fx-border-radius: 6px;
+    -fx-border-width: 1px;
+    -fx-control-inner-background: -cwa-combo-menu-surface;
+    -fx-control-inner-background-alt: -cwa-combo-menu-surface;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.18), 10, 0, 0, 3);
+}
+
+.list-view.material-combo-box-popup .list-cell {
+    -fx-padding: 8px 10px;
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4px;
+    -fx-text-fill: -cwa-combo-text;
+}
+
+.list-view.material-combo-box-popup .list-cell:filled:hover,
+.list-view.material-combo-box-popup .list-cell:filled:focused {
+    -fx-background-color: -cwa-combo-hover;
+}
+
+.list-view.material-combo-box-popup .list-cell:filled:selected {
+    -fx-background-color: -cwa-combo-selected;
+}
+
+.list-view.material-combo-box-popup .placeholder .label {
+    -fx-text-fill: -cwa-combo-prompt;
+}

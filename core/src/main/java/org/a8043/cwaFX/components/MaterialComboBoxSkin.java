@@ -1,0 +1,361 @@
+package org.a8043.cwaFX.components;
+
+import javafx.animation.KeyFrame;
+import javafx.animation.KeyValue;
+import javafx.animation.Timeline;
+import javafx.beans.InvalidationListener;
+import javafx.beans.property.DoubleProperty;
+import javafx.beans.property.SimpleDoubleProperty;
+import javafx.event.EventHandler;
+import javafx.geometry.Bounds;
+import javafx.geometry.Insets;
+import javafx.geometry.Rectangle2D;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.ComboBoxBase;
+import javafx.scene.control.IndexedCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.skin.ComboBoxListViewSkin;
+import javafx.scene.control.skin.VirtualFlow;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.ScrollEvent;
+import javafx.scene.shape.Rectangle;
+import javafx.stage.PopupWindow;
+import javafx.stage.Screen;
+import javafx.stage.Window;
+import javafx.stage.WindowEvent;
+import javafx.util.Duration;
+
+import java.util.ArrayList;
+import java.util.List;
+
+final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
+    private static final Duration ENTER_DURATION = Duration.millis(180);
+    private static final Duration EXIT_DURATION = Duration.millis(120);
+
+    private final ComboBox<T> comboBox;
+    private final ListView<?> popupContent;
+    private final Node arrow;
+    private final Rectangle revealClip = new Rectangle();
+    private final DoubleProperty reveal = new SimpleDoubleProperty();
+    private final List<Node> observedHierarchy = new ArrayList<>();
+    private final InvalidationListener hierarchyChanged = _ -> observeHierarchy();
+    private final InvalidationListener ownerChanged = _ -> checkOwner();
+    private final InvalidationListener ownerPositionChanged = _ -> positionOverOwner();
+    private final EventHandler<MouseEvent> outsidePress = event -> dismissOutside(event.getTarget());
+    private final EventHandler<ScrollEvent> outsideScroll = event -> dismissOutside(event.getTarget());
+    private final EventHandler<MouseEvent> popupPress = this::dismissFromPopupBackground;
+    private final EventHandler<KeyEvent> escapePressed = event -> {
+        if (event.getCode() == KeyCode.ESCAPE && getSkinnable().isShowing()) {
+            getSkinnable().hide();
+            event.consume();
+        }
+    };
+    private final EventHandler<WindowEvent> popupHidden = _ -> onPopupHidden();
+
+    private PopupWindow popup;
+    private Scene ownerScene;
+    private Window ownerWindow;
+    private Timeline animation;
+    private double collapsedTop;
+    private double collapsedBottom;
+    private double menuOffset = Double.NaN;
+    private Insets shadowInsets = Insets.EMPTY;
+    private boolean closing;
+    private boolean disposed;
+
+    MaterialComboBoxSkin(MaterialComboBox<T> comboBox) {
+        super(comboBox);
+        this.comboBox = comboBox;
+        popupContent = (ListView<?>) getPopupContent();
+        popupContent.getStyleClass().add("material-combo-box-popup");
+        // The list has a separate scene once the native popup opens.
+        popupContent.getStylesheets().add(MaterialComboBox.STYLESHEET);
+        arrow = comboBox.lookup(".arrow-button > .arrow");
+        registerInvalidationListener(reveal, _ -> updateClip());
+        registerInvalidationListener(popupContent.layoutBoundsProperty(), _ -> updateClip());
+        registerChangeListener(comboBox.disabledProperty(), _ -> checkOwner());
+        registerChangeListener(comboBox.sceneProperty(), _ -> checkOwner());
+        if (comboBox.isShowing()) show();
+    }
+
+    @Override
+    public void show() {
+        ComboBoxBase<T> comboBox = getSkinnable();
+        Scene scene = comboBox.getScene();
+        if (disposed || scene == null || !canShow(scene.getWindow())) return;
+
+        // ComboBoxListViewSkin can call show() from its constructor.
+        if (popupContent == null) return;
+        if (popup != null && !closing) return;
+
+        if (popup == null) {
+            popupContent.setOpacity(0);
+            super.show();
+            Scene popupScene = popupContent.getScene();
+            if (popupScene == null || !(popupScene.getWindow() instanceof PopupWindow window) || !window.isShowing()) {
+                popupContent.setOpacity(1);
+                return;
+            }
+            // Keep the menu body anchored when the clip changes the shadow bounds.
+            window.setAnchorLocation(PopupWindow.AnchorLocation.CONTENT_TOP_LEFT);
+            observePopup(window, scene);
+            if (popup == null) return;
+            prepareReveal();
+            popupContent.setOpacity(1);
+        } else {
+            closing = false;
+            popupContent.setMouseTransparent(false);
+            popupContent.requestFocus();
+        }
+        animate(true);
+    }
+
+    @Override
+    public void hide() {
+        if (popup == null) return;
+        if (disposed || !canShow(ownerWindow) || getSkinnable().getScene() != ownerScene) {
+            super.hide();
+        } else if (!closing) {
+            closing = true;
+            popupContent.setMouseTransparent(true);
+            // The popup stays onscreen briefly. Redirected owner keystrokes now reach
+            // the popup root instead of the list, which could otherwise change the value.
+            popup.getScene().getRoot().requestFocus();
+            animate(false);
+        }
+    }
+
+    private void animate(boolean opening) {
+        double previousReveal = reveal.get();
+        double rotation = arrow.getRotate();
+        stopAnimation();
+        popupContent.setClip(revealClip);
+        animation = new Timeline(
+            new KeyFrame(Duration.ZERO,
+                new KeyValue(reveal, previousReveal, MaterialEasing.STANDARD),
+                new KeyValue(arrow.rotateProperty(), rotation, MaterialEasing.STANDARD)),
+            new KeyFrame(opening ? ENTER_DURATION : EXIT_DURATION,
+                new KeyValue(reveal, opening ? 1 : 0,
+                    opening ? MaterialEasing.STANDARD_DECELERATE : MaterialEasing.STANDARD_ACCELERATE),
+                new KeyValue(arrow.rotateProperty(), opening ? 180 : 0, MaterialEasing.STANDARD)));
+        animation.setOnFinished(_ -> {
+            animation = null;
+            if (opening) popupContent.setClip(null);
+            else super.hide();
+        });
+        animation.play();
+    }
+
+    private void prepareReveal() {
+        popup.getScene().getRoot().applyCss();
+        popup.getScene().getRoot().layout();
+        Bounds owner = comboBox.localToScreen(comboBox.getLayoutBounds());
+        if (owner != null) alignSelectedRow(owner);
+
+        double top = popupContent.localToScreen(0, 0).getY();
+        double height = popupContent.getHeight();
+        if (owner != null && Double.isFinite(menuOffset) && height > 0) {
+            collapsedTop = Math.clamp((owner.getMinY() - top) / height, 0, 1);
+            collapsedBottom = Math.clamp((owner.getMaxY() - top) / height, 0, 1);
+        } else {
+            collapsedTop = owner != null && top < owner.getMinY() ? 1 : 0;
+            collapsedBottom = collapsedTop;
+        }
+        Bounds paintedBounds = popupContent.getBoundsInLocal();
+        shadowInsets = new Insets(-paintedBounds.getMinY(), paintedBounds.getMaxX() - popupContent.getWidth(),
+            paintedBounds.getMaxY() - height, -paintedBounds.getMinX());
+        reveal.set(0);
+        updateClip();
+    }
+
+    private void alignSelectedRow(Bounds owner) {
+        int index = comboBox.getSelectionModel() == null ? -1 : comboBox.getSelectionModel().getSelectedIndex();
+        if (index < 0 || index >= popupContent.getItems().size()
+            || !(popupContent.lookup(".virtual-flow") instanceof VirtualFlow<?> flow)) return;
+
+        // Ask the virtual flow for the actual cell, including the height supplied by a custom cell factory.
+        flow.scrollTo(index);
+        flow.layout();
+        IndexedCell<?> selected = flow.getVisibleCell(index);
+        if (selected == null) return;
+
+        Rectangle2D screen = screenBounds(owner);
+        double height = popupContent.getHeight();
+        double idealTop = owner.getCenterY() - rowCenter(selected);
+        double fittedTop = fitToScreen(idealTop, height, screen);
+        if (Math.abs(fittedTop - idealTop) >= 1) {
+            flow.scrollPixels(fittedTop - idealTop);
+            flow.layout();
+            selected = flow.getVisibleCell(index);
+            if (selected == null) return;
+            idealTop = owner.getCenterY() - rowCenter(selected);
+        }
+        menuOffset = idealTop - owner.getCenterY();
+        setMenuTop(fitToScreen(idealTop, height, screen));
+    }
+
+    private double rowCenter(IndexedCell<?> cell) {
+        return popupContent.sceneToLocal(cell.localToScene(cell.getLayoutBounds())).getCenterY();
+    }
+
+    private void positionOverOwner() {
+        if (popup == null || !Double.isFinite(menuOffset)) return;
+        Bounds owner = comboBox.localToScreen(comboBox.getLayoutBounds());
+        if (owner != null) {
+            setMenuTop(fitToScreen(owner.getCenterY() + menuOffset, popupContent.getHeight(), screenBounds(owner)));
+        }
+    }
+
+    private void setMenuTop(double top) {
+        double currentTop = popupContent.localToScreen(0, 0).getY();
+        if (Math.abs(top - currentTop) >= 0.5) popup.setAnchorY(popup.getAnchorY() + top - currentTop);
+    }
+
+    private static Rectangle2D screenBounds(Bounds owner) {
+        var screens = Screen.getScreensForRectangle(owner.getCenterX(), owner.getCenterY(), 1, 1);
+        return (screens.isEmpty() ? Screen.getPrimary() : screens.getFirst()).getVisualBounds();
+    }
+
+    private static double fitToScreen(double top, double height, Rectangle2D screen) {
+        return Math.clamp(top, screen.getMinY(), Math.max(screen.getMinY(), screen.getMaxY() - height));
+    }
+
+    private void updateClip() {
+        double height = popupContent.getHeight();
+        double progress = reveal.get();
+        double remaining = 1 - progress;
+        double top = height * collapsedTop * remaining - shadowInsets.getTop() * progress;
+        double bottom = height * (collapsedBottom * remaining + progress) + shadowInsets.getBottom() * progress;
+        revealClip.setX(-shadowInsets.getLeft());
+        revealClip.setY(top);
+        revealClip.setWidth(popupContent.getWidth() + shadowInsets.getLeft() + shadowInsets.getRight());
+        revealClip.setHeight(Math.max(0, bottom - top));
+    }
+
+    @Override
+    protected void layoutChildren(double x, double y, double width, double height) {
+        super.layoutChildren(x, y, width, height);
+        positionOverOwner();
+    }
+
+    private void stopAnimation() {
+        if (animation != null) {
+            animation.stop();
+            animation = null;
+        }
+    }
+
+    private void observePopup(PopupWindow window, Scene scene) {
+        popup = window;
+        ownerScene = scene;
+        ownerWindow = window.getOwnerWindow();
+        // The native auto-hide paths close the window before notifying the combo box.
+        // Route dismissal through ComboBox.hide() so the skin can finish the animation.
+        popup.setAutoHide(false);
+        popup.setHideOnEscape(false);
+        popup.addEventFilter(MouseEvent.MOUSE_PRESSED, popupPress);
+        popup.addEventFilter(KeyEvent.KEY_PRESSED, escapePressed);
+        popup.addEventHandler(WindowEvent.WINDOW_HIDDEN, popupHidden);
+        ownerWindow.addEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);
+        ownerWindow.addEventFilter(ScrollEvent.SCROLL, outsideScroll);
+        ownerWindow.addEventFilter(KeyEvent.KEY_PRESSED, escapePressed);
+        ownerWindow.showingProperty().addListener(ownerChanged);
+        ownerWindow.focusedProperty().addListener(ownerChanged);
+        ownerWindow.xProperty().addListener(ownerPositionChanged);
+        ownerWindow.yProperty().addListener(ownerPositionChanged);
+        scene.windowProperty().addListener(ownerChanged);
+        comboBox.localToSceneTransformProperty().addListener(ownerPositionChanged);
+        observeHierarchy();
+    }
+
+    private void dismissOutside(Object target) {
+        if (getSkinnable().isShowing() && !isWithin(target, getSkinnable())) {
+            getSkinnable().hide();
+        }
+    }
+
+    private void dismissFromPopupBackground(MouseEvent event) {
+        if (getSkinnable().isShowing() && !isWithin(event.getTarget(), popupContent)) {
+            getSkinnable().hide();
+        }
+    }
+
+    private static boolean isWithin(Object target, Node ancestor) {
+        for (Node node = target instanceof Node source ? source : null; node != null; node = node.getParent()) {
+            if (node == ancestor) return true;
+        }
+        return false;
+    }
+
+    private boolean canShow(Window window) {
+        if (window == null || !window.isShowing() || getSkinnable().isDisabled()) return false;
+        for (Node node = getSkinnable(); node != null; node = node.getParent()) {
+            if (!node.isVisible()) return false;
+        }
+        return true;
+    }
+
+    private void checkOwner() {
+        if (popup != null && (!canShow(ownerWindow) || !ownerWindow.isFocused()
+            || getSkinnable().getScene() != ownerScene || ownerScene.getWindow() != ownerWindow)) {
+            super.hide();
+        }
+    }
+
+    private void observeHierarchy() {
+        unobserveHierarchy();
+        for (Node node = getSkinnable(); node != null; node = node.getParent()) {
+            observedHierarchy.add(node);
+            node.parentProperty().addListener(hierarchyChanged);
+            node.visibleProperty().addListener(hierarchyChanged);
+        }
+        if (!canShow(ownerWindow)) super.hide();
+    }
+
+    private void unobserveHierarchy() {
+        for (Node node : observedHierarchy) {
+            node.parentProperty().removeListener(hierarchyChanged);
+            node.visibleProperty().removeListener(hierarchyChanged);
+        }
+        observedHierarchy.clear();
+    }
+
+    private void onPopupHidden() {
+        stopAnimation();
+        unobserveHierarchy();
+        popup.removeEventFilter(MouseEvent.MOUSE_PRESSED, popupPress);
+        popup.removeEventFilter(KeyEvent.KEY_PRESSED, escapePressed);
+        popup.removeEventHandler(WindowEvent.WINDOW_HIDDEN, popupHidden);
+        ownerWindow.removeEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);
+        ownerWindow.removeEventFilter(ScrollEvent.SCROLL, outsideScroll);
+        ownerWindow.removeEventFilter(KeyEvent.KEY_PRESSED, escapePressed);
+        ownerWindow.showingProperty().removeListener(ownerChanged);
+        ownerWindow.focusedProperty().removeListener(ownerChanged);
+        ownerWindow.xProperty().removeListener(ownerPositionChanged);
+        ownerWindow.yProperty().removeListener(ownerPositionChanged);
+        ownerScene.windowProperty().removeListener(ownerChanged);
+        comboBox.localToSceneTransformProperty().removeListener(ownerPositionChanged);
+        popupContent.setClip(null);
+        popup.setAnchorLocation(PopupWindow.AnchorLocation.WINDOW_TOP_LEFT);
+        popup = null;
+        ownerScene = null;
+        ownerWindow = null;
+        closing = false;
+        menuOffset = Double.NaN;
+        popupContent.setMouseTransparent(false);
+        popupContent.setOpacity(1);
+        arrow.setRotate(0);
+        getSkinnable().hide();
+    }
+
+    @Override
+    public void dispose() {
+        disposed = true;
+        super.hide();
+        super.dispose();
+    }
+}

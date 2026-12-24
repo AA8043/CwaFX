@@ -1,4 +1,5 @@
 @import "material-button.css";
+@import "material-combo-box.css";
 
 /* 根节点样式 */
 
@@ -379,6 +380,18 @@
 
 .combo-box .list-cell:selected {
     -fx-background-color: #2f4a6b;
+}
+
+.combo-box.material-combo-box,
+.list-view.material-combo-box-popup {
+    -cwa-combo-surface: #2a2e38;
+    -cwa-combo-menu-surface: #262a33;
+    -cwa-combo-outline: #626c7e;
+    -cwa-combo-text: #e4e6eb;
+    -cwa-combo-prompt: #a6afbe;
+    -cwa-combo-accent: #5a9fe6;
+    -cwa-combo-hover: #313846;
+    -cwa-combo-selected: #2f4a6b;
 }
 
 /* 标签页 */

@@ -63,6 +63,29 @@ Form 异步提交期间使用该加载状态，取消按钮仍可请求取消任
 框架中的按钮均使用 `MaterialButton`。`Form.getSubmitButton()` 和 `getCancelButton()` 返回该类型，
 接收这些返回值的变量和 FXML 控制器字段应使用 `MaterialButton` 或适用的父类型。
 
+## MaterialComboBox 组合框
+
+`MaterialComboBox<T>` 继承 JavaFX `ComboBox<T>`，默认通过下拉列表选择。设置 `editable=true` 后，
+也可以直接输入并在回车或失焦时提交。列表外的输入可成为当前 `value`，选项仍由 `items` 管理。
+非字符串类型通过 `converter` 在输入文字和选项类型之间转换。
+
+```java
+MaterialComboBox<String> city = new MaterialComboBox<>(
+    FXCollections.observableArrayList("北京", "上海"));
+city.setPromptText("选择或输入城市");
+city.setEditable(true);
+```
+
+```xml
+<?import org.a8043.cwaFX.components.MaterialComboBox?>
+<MaterialComboBox promptText="选择城市" editable="false"/>
+```
+
+控件自带描边样式，并支持 CwaFX 浅色和深色主题。可通过 `.material-combo-box` 定制输入区，
+通过 `.material-combo-box-popup` 定制菜单。两种模式展开时，列表中的选中行都与组合框对齐，
+靠近屏幕边缘时会尽量保持对齐。无选中项时使用普通下拉位置。菜单按高度伸展和收缩，
+条目文字保持原尺寸，箭头同步旋转。
+
 ## MaterialProgressBar 进度条
 
 `MaterialProgressBar` 继承 JavaFX `ProgressBar`，保留 `progressProperty()`、`isIndeterminate()`、
