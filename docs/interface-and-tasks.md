@@ -412,3 +412,5 @@ JavaFX 不可用或调用线程等待 FX 时被中断，也会向调用者抛出
 `close()` 可重复调用，关闭后不再接受提交并清空任务列表。默认 `cancelTasksOnShutdown = true`，关闭时中断线程池并取消
 跟踪中的任务；任务需要响应中断或检查 `isCancelled()` 才能及时停止。设为 `false` 时，已提交的任务继续执行，
 线程池完成后退出。`close()` 不等待线程池终止，继续运行的任务仍可能延迟 JVM 退出。
+
+`tasks.asEventStream(taskFactory)` 为每次订阅和重试创建一个新 Task，沿用任务池、队列容量和活动任务列表。任务移出列表后，成功结果通过事件流交付，任务失败交给订阅的错误回调。关闭订阅会取消尚未完成的 Task。服务关闭时，独立订阅静默结束，已提交任务按 `cancelTasksOnShutdown` 处理。[事件流操作符](components-and-lifecycle.md#用户事件)

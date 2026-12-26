@@ -10,6 +10,8 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.a8043.cwaFX.CwaFX;
 import org.a8043.cwaFX.events.DestroyEvent;
+import org.a8043.cwaFX.internal.stream.TaskStreams;
+import org.a8043.cwaFX.userEvent.EventStream;
 
 import java.lang.ref.WeakReference;
 import java.util.LinkedHashMap;
@@ -20,6 +22,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * Executes JavaFX tasks in an application-owned thread pool and tracks them on the FX thread.
@@ -76,20 +79,44 @@ public class Tasks implements AutoCloseable {
         if (closed) throw new RejectedExecutionException("The task manager is closed.");
         Objects.requireNonNull(task, "Task");
         application.getContext().callOnFxThread(() -> {
-            submit(task);
+            submit(task, null);
             return null;
         });
         return task;
     }
 
-    private void submit(Task<?> task) {
+    /**
+     * Starts a fresh task on each subscription, including each retry, using this service's
+     * executor and queue limits. The task appears in {@link #getTasks()} until it finishes.
+     * After it is untracked, the stream emits its result and completes on success, or
+     * reports its failure or external cancellation. Completion originates on the FX thread.
+     *
+     * <p>Closing a subscription calls {@link Task#cancel()} when the task is still unfinished.
+     * Closing this service silently detaches active task streams and applies its configured
+     * shutdown policy. Task creation and submission failures are reported to the stream's
+     * error callback.
+     *
+     * @param taskFactory the factory supplying a new, unsubmitted task per subscription
+     * @param <T>         the task result type
+     * @return a stream that submits its task when subscribed to
+     */
+    public <T> EventStream<T> asEventStream(Supplier<? extends Task<T>> taskFactory) {
+        return TaskStreams.adapt(application.getContext(), taskFactory, (task, completion) ->
+            application.getContext().callOnFxThread(() -> {
+                submit(task, completion);
+                return null;
+            }));
+    }
+
+    private void submit(Task<?> task, TaskStreams.Completion observer) {
         synchronized (tracked) {
             if (closed) throw new RejectedExecutionException("The task manager is closed.");
             if (tracked.size() >= trackingCapacity) throw new RejectedExecutionException("The task queue is full.");
             if (task.isDone() || tracked.containsKey(task)) {
                 throw new IllegalArgumentException("Submit each task only once.");
             }
-            TaskCompletion completion = new TaskCompletion(this, task);
+            if (observer != null && !observer.claim()) return;
+            TaskCompletion completion = new TaskCompletion(this, task, observer);
             completion.addHandlers();
             try {
                 executor.execute(task);
@@ -105,10 +132,12 @@ public class Tasks implements AutoCloseable {
     private static final class TaskCompletion implements EventHandler<WorkerStateEvent> {
         private final WeakReference<Tasks> owner;
         private final Task<?> task;
+        private TaskStreams.Completion observer;
 
-        TaskCompletion(Tasks owner, Task<?> task) {
+        TaskCompletion(Tasks owner, Task<?> task, TaskStreams.Completion observer) {
             this.owner = new WeakReference<>(owner);
             this.task = task;
+            this.observer = observer;
         }
 
         void addHandlers() {
@@ -132,6 +161,17 @@ public class Tasks implements AutoCloseable {
             }
         }
 
+        void detach() {
+            TaskStreams.Completion current = takeObserver();
+            if (current != null) current.detach();
+        }
+
+        private synchronized TaskStreams.Completion takeObserver() {
+            TaskStreams.Completion current = observer;
+            observer = null;
+            return current;
+        }
+
         @Override
         public void handle(WorkerStateEvent event) {
             removeHandlers();
@@ -145,6 +185,12 @@ public class Tasks implements AutoCloseable {
             if (event.getEventType() == WorkerStateEvent.WORKER_STATE_FAILED) {
                 log.error("Background task failed", task.getException());
             }
+            TaskStreams.Completion current = takeObserver();
+            if (current == null) return;
+            if (service.closed) current.detach();
+            else if (event.getEventType() == WorkerStateEvent.WORKER_STATE_SUCCEEDED) current.succeeded();
+            else if (event.getEventType() == WorkerStateEvent.WORKER_STATE_FAILED) current.failed(task.getException());
+            else current.cancelled();
         }
     }
 
@@ -177,6 +223,7 @@ public class Tasks implements AutoCloseable {
         }
         destroySubscription.close();
         try {
+            completions.forEach(TaskCompletion::detach);
             if (cancelOnShutdown) cancelAll(completions);
         } finally {
             if (cancelOnShutdown) executor.shutdownNow();

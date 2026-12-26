@@ -3,7 +3,6 @@ package org.a8043.cwaFX.annotationhandlers;
 import com.google.auto.service.AutoService;
 import org.a8043.cwaFX.AppContext;
 import org.a8043.cwaFX.Util;
-import org.a8043.cwaFX.annotations.bean.Autowired;
 import org.a8043.cwaFX.annotations.bean.Bean;
 import org.a8043.cwaFX.annotations.bean.OnEvent;
 import org.a8043.cwaFX.annotations.bean.OnKeyPressed;
@@ -53,8 +52,7 @@ public class BeanHandler implements AnnotationHandler<Bean> {
 
             case NewBeanEvent newBean -> {
                 if (newBean.getObject().getClass().equals(clazz)) {
-                    context.getClasses().getFields(clazz, Autowired.class)
-                        .forEach(field -> BeanInjection.injectField(field, newBean.getObject(), context));
+                    BeanInjection.injectRegisteredBean(clazz, newBean.getObject(), context);
                     if (context.isInitializationComplete()) {
                         context.assertBeanInjected(newBean.getObject());
                         context.initializeBean(newBean.getObject());

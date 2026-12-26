@@ -17,6 +17,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -112,6 +113,49 @@ class TaskQueueTest {
             active.get(5, TimeUnit.SECONDS);
             queued.get(5, TimeUnit.SECONDS);
             assertTrue(CommandTestSupport.onFx(() -> tasks.getTasks().isEmpty()));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void taskStreamsUseQueueLimitsAndDetachOnGracefulClose() throws Exception {
+        CwaFX app = new CwaFX(TaskQueueTest.class, new String[0]);
+        configure(app, "taskThreadPoolSize", 1);
+        configure(app, "taskQueueCapacity", 1);
+        Field cancel = AppConfig.class.getDeclaredField("cancelTasksOnShutdown");
+        cancel.setAccessible(true);
+        cancel.setBoolean(app.getConfig(), false);
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger notifications = new AtomicInteger();
+        AtomicReference<Throwable> rejected = new AtomicReference<>();
+        Task<Void> active = task(() -> {
+            running.countDown();
+            assertTrue(release.await(5, TimeUnit.SECONDS));
+        });
+        Task<Void> queued = task(() -> {
+        });
+        try (Tasks tasks = new Tasks(app)) {
+            var activeStream = tasks.asEventStream(() -> active);
+            activeStream.subscribe(ignored -> notifications.incrementAndGet(),
+                ignored -> notifications.incrementAndGet(), notifications::incrementAndGet);
+            assertTrue(running.await(5, TimeUnit.SECONDS));
+            activeStream.subscribe(value -> fail("Already tracked"), rejected::set);
+            assertInstanceOf(IllegalArgumentException.class, rejected.get());
+            assertFalse(active.isCancelled());
+            tasks.asEventStream(() -> queued).subscribe(ignored -> notifications.incrementAndGet(),
+                ignored -> notifications.incrementAndGet(), notifications::incrementAndGet);
+            tasks.asEventStream(() -> task(() -> fail("Rejected task ran")))
+                .subscribe(value -> fail("Rejected task emitted"), rejected::set);
+            assertInstanceOf(RejectedExecutionException.class, rejected.get());
+
+            tasks.close();
+            release.countDown();
+            active.get(5, TimeUnit.SECONDS);
+            queued.get(5, TimeUnit.SECONDS);
+            assertTrue(CommandTestSupport.onFx(() -> tasks.getTasks().isEmpty()));
+            assertEquals(0, notifications.get());
         } finally {
             release.countDown();
         }

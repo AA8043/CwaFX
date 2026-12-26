@@ -339,6 +339,7 @@ public class CwaFX {
         if (appPlugins != null && event instanceof InitEvent init && init.getSequence() == 1) {
             appPlugins.configure(context);
         }
+        if (event instanceof UserEventWrapper wrapper) context.deliverUserEvent(wrapper.getEvent());
         onEventList.forEach(listener -> runEventCallback(destroying, failures, () -> listener.accept(event)));
         if (destroying && dispatchingDestroy) {
             fxDispatcher.finishCleanup().forEach(cleanup -> runEventCallback(true, failures, cleanup));
@@ -490,6 +491,7 @@ public class CwaFX {
             userEventsClosed = true;
             pendingUserEvents.clear();
         }
+        context.closeEventStreams();
     }
 
     /**

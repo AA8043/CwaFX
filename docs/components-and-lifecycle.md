@@ -151,3 +151,38 @@ FX 线程。因此不要在 FX 线程的事件处理方法中执行耗时工作�
 `IllegalStateException`；一次处理失败会中止本次剩余分发，不保证处理顺序。
 
 通过 `CwaFX.publishUserEvent` 发布的事件会在启动期间按入队顺序分发，队列排空后改为同步分发。
+
+也可以在 `@Bean` 的字段上使用 `@OnEventStream`，在 `@Initialize` 中创建订阅。字段的泛型参数可以是注解指定的事件类或它的事件父类。
+
+```java
+@OnEventStream(UserLoggedIn.class)
+private EventStream<UserLoggedIn> logins;
+
+@Initialize
+private void subscribeToLogins() {
+    logins.subscribe(this::recordLogin);
+    logins.subscribe(EventStream.DeliveryThread.FX, this::updateLoginView);
+}
+```
+
+默认订阅在发布线程同步执行。选择 `DeliveryThread.FX` 时，发布者会等待 FX 线程上的回调完成。事件流在 `@OnEvent` 处理后收到相同的具体事件类型，只交付订阅后的事件。可调用 `subscribe` 返回对象的 `close()` 提前取消订阅。Bean 被移除或替换以及应用关闭时，框架会清理相关订阅。
+
+事件流的泛型也可以是变换后的数据。下面的订阅只处理变化后的用户 ID，收到下一次登录时取消上一笔尚未完成的任务。
+
+```java
+logins.map(UserLoggedIn::getUserId)
+    .distinctUntilChanged()
+    .switchMap(userId -> tasks.asEventStream(() -> loadProfileTask(userId)))
+    .subscribe(EventStream.DeliveryThread.FX, this::showProfile, this::showError);
+```
+
+- `map`、`filter` 和 `distinctUntilChanged` 逐条处理数据。`flatMap` 立即订阅每个内部流，并按结果到达顺序交付。`switchMap` 只接收最新内部流的结果。
+- `combineLatest` 在两侧都有值后，每次更新都用双方最新值计算。`zip` 依次配对，未配对的值会等待另一侧。`mergeWith` 交付两侧的值。
+- `debounce` 等待输入安静下来再交付最新值。`throttle` 交付窗口首值，`throttleTrailing` 交付窗口尾值。时长使用 `java.time.Duration`。时间操作默认使用后台定时器。`debounce` 可接收自定义 `Scheduler`。
+- `take` 在达到数量后完成。`takeUntil` 在触发流发值时完成。`retry(n)` 最多额外订阅上游 `n` 次。`onErrorResume` 在失败后订阅一次备用流。
+
+`subscribe` 可以接收错误和完成回调。终端数据回调抛错时结束该订阅并调用错误回调。省略错误回调时，同步异常向发布者传播，异步异常写入日志。主动关闭订阅和 Bean 生命周期清理会取消上游、定时器和内部流，并静默停止交付。
+
+`EventStream.just`、`empty` 和 `error` 可用于创建有限流。适配已存在的 Future 时，多个订阅共享结果与取消。使用 `fromCompletableFuture(() -> ...)` 时，每次订阅或重试创建一个 Future。关闭尚未结束的订阅会调用 `cancel(true)`。
+
+`EventStream.fromObservableValue(source)` 先发送属性当前值，再交付变更。`stream.toObservableValue(initialValue)` 返回只读的 JavaFX 值，首个监听器加入时订阅，最后一个监听器移除时取消。监听器在 FX 线程管理，重新监听前保留最后收到的值。

@@ -16,6 +16,7 @@ import org.a8043.cwaFX.startup.StartupProgressReporter;
 import org.a8043.cwaFX.window.Window;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.*;
@@ -50,6 +51,8 @@ public class AppContext {
     private final Map<BeanKey, Registration> registrations = new LinkedHashMap<>();
     @Getter(AccessLevel.NONE)
     private final Object lifecycleMonitor = new Object();
+    @Getter(AccessLevel.NONE)
+    private final BeanEventStreams beanEventStreams = new BeanEventStreams();
     @Getter(AccessLevel.NONE)
     private final Thread bootstrapThread = Thread.currentThread();
     private static final ThreadLocal<Lifecycle> CURRENT = new ThreadLocal<>();
@@ -177,14 +180,17 @@ public class AppContext {
             failure = exception;
             throw exception;
         } finally {
+            List<Runnable> streamCleanup = List.of();
             try {
                 synchronized (lifecycleMonitor) {
                     checkCancellation();
                     finishLifecycle(transaction, failure);
+                    streamCleanup = beanEventStreams.takeCleanup();
                 }
             } finally {
                 if (previous == null) CURRENT.remove();
                 else CURRENT.set(previous);
+                streamCleanup.forEach(Runnable::run);
             }
         }
     }
@@ -220,6 +226,7 @@ public class AppContext {
                 registration.previous = null;
             }
         }
+        if (!transaction.changed.isEmpty() || !transaction.removed.isEmpty()) retainRegisteredEventStreams();
         activeLifecycle = null;
         transaction.finished.complete(null);
     }
@@ -286,8 +293,66 @@ public class AppContext {
     }
 
     private void discardFailedBean(Object bean) {
+        for (Registration current : registrations.values()) {
+            for (Registration entry = current; entry != null; entry = entry.previous) {
+                if (entry.bean == bean && isLiveRegistration(entry)) return;
+            }
+        }
         initializedBeans.remove(bean);
         injectionFailures.keySet().removeIf(accessor -> accessor.getObject() == bean);
+        beanEventStreams.discard(bean);
+    }
+
+    private static boolean isLiveRegistration(Registration registration) {
+        return registration.bean != null && !registration.removed && !registration.ready.isCompletedExceptionally();
+    }
+
+    private Set<Object> eventStreamBeans(boolean includePrevious) {
+        Set<Object> beans = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Registration current : registrations.values()) {
+            for (Registration entry = current; entry != null; entry = includePrevious ? entry.previous : null) {
+                if (isLiveRegistration(entry)) beans.add(entry.bean);
+            }
+        }
+        return beans;
+    }
+
+    private void retainRegisteredEventStreams() {
+        if (!beanEventStreams.isEmpty()) beanEventStreams.retainBeans(eventStreamBeans(true));
+    }
+
+    /**
+     * Injects the event stream fields discovered for a managed bean before initialization.
+     * Repeated registration of the same instance retains its existing streams.
+     *
+     * @param bean   the managed instance
+     * @param fields the directly declared event stream fields selected for injection
+     */
+    public void injectEventStreams(Object bean, List<Field> fields) {
+        if (fields.isEmpty()) return;
+        synchronized (lifecycleMonitor) {
+            checkLifecycleCallback();
+            beanEventStreams.inject(bean, fields, this);
+        }
+    }
+
+    void deliverUserEvent(org.a8043.cwaFX.userEvent.Event event) {
+        List<Runnable> deliveries;
+        synchronized (lifecycleMonitor) {
+            checkCancellation();
+            if (event == null || beanEventStreams.isEmpty()) return;
+            deliveries = beanEventStreams.deliveries(event, eventStreamBeans(false));
+        }
+        deliveries.forEach(Runnable::run);
+    }
+
+    void closeEventStreams() {
+        List<Runnable> cleanup;
+        synchronized (lifecycleMonitor) {
+            beanEventStreams.close();
+            cleanup = beanEventStreams.takeCleanup();
+        }
+        cleanup.forEach(Runnable::run);
     }
 
     private static <T> T await(CompletableFuture<T> future, String description) {
@@ -794,6 +859,7 @@ public class AppContext {
     }
 
     void failInitialization(Throwable failure) {
+        List<Runnable> cleanup;
         synchronized (lifecycleMonitor) {
             if (shutdownLifecycle != null) return;
             for (Registration current : registrations.values()) {
@@ -801,7 +867,10 @@ public class AppContext {
                     entry.ready.completeExceptionally(failure);
                 }
             }
+            retainRegisteredEventStreams();
+            cleanup = beanEventStreams.takeCleanup();
         }
+        cleanup.forEach(Runnable::run);
     }
 
     /**
