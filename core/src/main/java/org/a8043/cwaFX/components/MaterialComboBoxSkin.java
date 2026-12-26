@@ -7,13 +7,13 @@ import javafx.beans.InvalidationListener;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.event.EventHandler;
+import javafx.geometry.BoundingBox;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.ComboBoxBase;
 import javafx.scene.control.IndexedCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.skin.ComboBoxListViewSkin;
@@ -22,6 +22,8 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
+import javafx.scene.layout.Pane;
+import javafx.scene.layout.Region;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.PopupWindow;
 import javafx.stage.Screen;
@@ -40,6 +42,7 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
     private final ListView<?> popupContent;
     private final Node arrow;
     private final Rectangle revealClip = new Rectangle();
+    private final Region popupBoundsSpacer = new Region();
     private final DoubleProperty reveal = new SimpleDoubleProperty();
     private final List<Node> observedHierarchy = new ArrayList<>();
     private final InvalidationListener hierarchyChanged = _ -> observeHierarchy();
@@ -75,8 +78,13 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
         // The list has a separate scene once the native popup opens.
         popupContent.getStylesheets().add(MaterialComboBox.STYLESHEET);
         arrow = comboBox.lookup(".arrow-button > .arrow");
+        popupBoundsSpacer.setManaged(false);
+        popupBoundsSpacer.setMouseTransparent(true);
         registerInvalidationListener(reveal, _ -> updateClip());
-        registerInvalidationListener(popupContent.layoutBoundsProperty(), _ -> updateClip());
+        registerInvalidationListener(popupContent.layoutBoundsProperty(), _ -> {
+            if (popupBoundsSpacer.getParent() != null) resizePopupBoundsSpacer();
+            updateClip();
+        });
         registerChangeListener(comboBox.disabledProperty(), _ -> checkOwner());
         registerChangeListener(comboBox.sceneProperty(), _ -> checkOwner());
         if (comboBox.isShowing()) show();
@@ -84,23 +92,24 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
 
     @Override
     public void show() {
-        ComboBoxBase<T> comboBox = getSkinnable();
-        Scene scene = comboBox.getScene();
-        if (disposed || scene == null || !canShow(scene.getWindow())) return;
-
         // ComboBoxListViewSkin can call show() from its constructor.
         if (popupContent == null) return;
+        Scene scene = comboBox.getScene();
+        if (disposed || scene == null || !canShow(scene.getWindow())) return;
         if (popup != null && !closing) return;
 
         if (popup == null) {
+            Bounds owner = comboBox.localToScreen(comboBox.getLayoutBounds());
+            setMenuWidth(owner == null ? comboBox.getWidth() : owner.getWidth());
             popupContent.setOpacity(0);
             super.show();
             Scene popupScene = popupContent.getScene();
             if (popupScene == null || !(popupScene.getWindow() instanceof PopupWindow window) || !window.isShowing()) {
+                setMenuWidth(Region.USE_COMPUTED_SIZE);
                 popupContent.setOpacity(1);
                 return;
             }
-            // Keep the menu body anchored when the clip changes the shadow bounds.
+            // Align using the menu body, including when the popup has a shadow.
             window.setAnchorLocation(PopupWindow.AnchorLocation.CONTENT_TOP_LEFT);
             observePopup(window, scene);
             if (popup == null) return;
@@ -133,27 +142,28 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
         double previousReveal = reveal.get();
         double rotation = arrow.getRotate();
         stopAnimation();
-        popupContent.setClip(revealClip);
+        if (popupContent.getClip() != revealClip) startClipping();
         animation = new Timeline(
             new KeyFrame(Duration.ZERO,
                 new KeyValue(reveal, previousReveal, MaterialEasing.STANDARD),
                 new KeyValue(arrow.rotateProperty(), rotation, MaterialEasing.STANDARD)),
             new KeyFrame(opening ? ENTER_DURATION : EXIT_DURATION,
                 new KeyValue(reveal, opening ? 1 : 0,
-                    opening ? MaterialEasing.STANDARD_DECELERATE : MaterialEasing.STANDARD_ACCELERATE),
+                    opening ? MaterialEasing.STANDARD : MaterialEasing.STANDARD_ACCELERATE),
                 new KeyValue(arrow.rotateProperty(), opening ? 180 : 0, MaterialEasing.STANDARD)));
         animation.setOnFinished(_ -> {
             animation = null;
-            if (opening) popupContent.setClip(null);
+            if (opening) stopClipping();
             else super.hide();
         });
         animation.play();
     }
 
     private void prepareReveal() {
+        Bounds owner = comboBox.localToScreen(comboBox.getLayoutBounds());
+        if (owner != null) alignMenuHorizontally(owner);
         popup.getScene().getRoot().applyCss();
         popup.getScene().getRoot().layout();
-        Bounds owner = comboBox.localToScreen(comboBox.getLayoutBounds());
         if (owner != null) alignSelectedRow(owner);
 
         double top = popupContent.localToScreen(0, 0).getY();
@@ -165,11 +175,32 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
             collapsedTop = owner != null && top < owner.getMinY() ? 1 : 0;
             collapsedBottom = collapsedTop;
         }
+        reveal.set(0);
+    }
+
+    private void startClipping() {
         Bounds paintedBounds = popupContent.getBoundsInLocal();
         shadowInsets = new Insets(-paintedBounds.getMinY(), paintedBounds.getMaxX() - popupContent.getWidth(),
-            paintedBounds.getMaxY() - height, -paintedBounds.getMinX());
-        reveal.set(0);
+            paintedBounds.getMaxY() - popupContent.getHeight(), -paintedBounds.getMinX());
+        // Keep the popup window at its full painted size while the list's clip changes.
+        if (popupContent.getParent() instanceof Pane root) {
+            resizePopupBoundsSpacer();
+            root.getChildren().add(popupBoundsSpacer);
+        }
         updateClip();
+        popupContent.setClip(revealClip);
+    }
+
+    private void resizePopupBoundsSpacer() {
+        Bounds bounds = popupContent.localToParent(new BoundingBox(-shadowInsets.getLeft(), -shadowInsets.getTop(),
+            popupContent.getWidth() + shadowInsets.getLeft() + shadowInsets.getRight(),
+            popupContent.getHeight() + shadowInsets.getTop() + shadowInsets.getBottom()));
+        popupBoundsSpacer.resizeRelocate(bounds.getMinX(), bounds.getMinY(), bounds.getWidth(), bounds.getHeight());
+    }
+
+    private void stopClipping() {
+        popupContent.setClip(null);
+        if (popupBoundsSpacer.getParent() instanceof Pane root) root.getChildren().remove(popupBoundsSpacer);
     }
 
     private void alignSelectedRow(Bounds owner) {
@@ -203,11 +234,28 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
     }
 
     private void positionOverOwner() {
-        if (popup == null || !Double.isFinite(menuOffset)) return;
+        if (popup == null) return;
         Bounds owner = comboBox.localToScreen(comboBox.getLayoutBounds());
-        if (owner != null) {
+        if (owner == null) return;
+        alignMenuHorizontally(owner);
+        if (Double.isFinite(menuOffset)) {
             setMenuTop(fitToScreen(owner.getCenterY() + menuOffset, popupContent.getHeight(), screenBounds(owner)));
         }
+    }
+
+    private void alignMenuHorizontally(Bounds owner) {
+        double width = owner.getWidth();
+        setMenuWidth(width);
+        popupContent.resize(width, popupContent.getHeight());
+        Bounds menu = popupContent.localToScreen(popupContent.getLayoutBounds());
+        double offset = owner.getMinX() - menu.getMinX();
+        if (Math.abs(offset) >= 0.5) popup.setAnchorX(popup.getAnchorX() + offset);
+    }
+
+    private void setMenuWidth(double width) {
+        popupContent.setMinWidth(width);
+        popupContent.setPrefWidth(width);
+        popupContent.setMaxWidth(width);
     }
 
     private void setMenuTop(double top) {
@@ -339,7 +387,8 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
         ownerWindow.yProperty().removeListener(ownerPositionChanged);
         ownerScene.windowProperty().removeListener(ownerChanged);
         comboBox.localToSceneTransformProperty().removeListener(ownerPositionChanged);
-        popupContent.setClip(null);
+        stopClipping();
+        setMenuWidth(Region.USE_COMPUTED_SIZE);
         popup.setAnchorLocation(PopupWindow.AnchorLocation.WINDOW_TOP_LEFT);
         popup = null;
         ownerScene = null;

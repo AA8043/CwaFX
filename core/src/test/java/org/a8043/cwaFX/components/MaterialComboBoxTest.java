@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Timeout;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -247,6 +248,30 @@ class MaterialComboBoxTest {
     }
 
     @Test
+    void matchesTheControlWidthWithLongItemsAndWhileResizing() throws Exception {
+        try (Fixture fixture = onFx(Fixture::new)) {
+            onFx(() -> {
+                fixture.comboBox.getItems().setAll("A long option that is wider than the combination box", "Short");
+                fixture.comboBox.setMaxWidth(130);
+                fixture.root.layout();
+                fixture.comboBox.show();
+                fixture.assertMenuEdgesAligned();
+                return null;
+            });
+            awaitFx(fixture::isFullyOpen);
+            onFx(() -> {
+                for (double width : List.of(230.0, 100.0)) {
+                    fixture.comboBox.setMaxWidth(width);
+                    fixture.root.layout();
+                    assertEquals(width, fixture.controlBounds().getWidth(), 1);
+                    fixture.assertMenuEdgesAligned();
+                }
+                return null;
+            });
+        }
+    }
+
+    @Test
     void realizesTheSelectedCellInALongListAndFitsTheMenuAtTheScreenEdges() throws Exception {
         try (Fixture fixture = onFx(Fixture::new)) {
             for (boolean topEdge : List.of(true, false)) {
@@ -278,6 +303,7 @@ class MaterialComboBoxTest {
     @Test
     void revealsBothSidesFromTheControlWithoutResizingTheRows() throws Exception {
         try (Fixture fixture = onFx(Fixture::new)) {
+            List<Number> popupHeights = new ArrayList<>();
             double cellHeight = onFx(() -> {
                 fixture.comboBox.getItems().setAll("Beijing", "Shanghai", "Shenzhen");
                 fixture.comboBox.getSelectionModel().select(1);
@@ -286,10 +312,12 @@ class MaterialComboBoxTest {
                 Bounds control = fixture.controlBounds();
                 assertEquals(control.getMinY(), fixture.menuTop() + clip.getY(), 1);
                 assertEquals(control.getHeight(), clip.getHeight(), 1);
+                fixture.popup().heightProperty().addListener((_, _, height) -> popupHeights.add(height));
                 return fixture.cell("Shanghai").getHeight();
             });
             awaitFx(fixture::isFullyOpen);
             Window popup = onFx(() -> {
+                assertTrue(popupHeights.isEmpty(), () -> "Popup resized during reveal: " + popupHeights);
                 assertEquals(cellHeight, fixture.cell("Shanghai").getHeight());
                 assertEquals(1, fixture.menu().getOpacity());
                 fixture.assertAligned("Shanghai");
@@ -472,6 +500,14 @@ class MaterialComboBoxTest {
         private void assertAligned(String item) {
             var cell = cell(item);
             assertEquals(controlBounds().getCenterY(), cell.localToScreen(cell.getLayoutBounds()).getCenterY(), 1);
+        }
+
+        private void assertMenuEdgesAligned() {
+            Bounds control = controlBounds();
+            Region menu = menu();
+            Bounds bounds = menu.localToScreen(menu.getLayoutBounds());
+            assertEquals(control.getMinX(), bounds.getMinX(), 1);
+            assertEquals(control.getMaxX(), bounds.getMaxX(), 1);
         }
 
         private void closeMenuImmediately() {
