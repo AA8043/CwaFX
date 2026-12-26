@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"
+     viewBox="0 0 64 64" role="img" aria-labelledby="title">
+    <g fill="none" stroke="#79523A" stroke-width="4"
+       stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 54c6-5 11-11 15-18l7-12"/>
+        <path d="M27 42c-5-1-9-4-11-8"/>
+    </g>
+
+    <path fill="#287A53" d="M33 34C27 20 36 10 52 9c1 15-6 25-19 25Z"/>
+</svg>

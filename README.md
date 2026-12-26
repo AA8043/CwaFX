@@ -1,4 +1,8 @@
-# CwaFX
+<p align="center">
+  <img src="docs/icon.svg" width="64" height="64" alt="icon">
+</p>
+
+<h1 align="center">CwaFX</h1>
 
 CwaFX 是一个面向 JavaFX 27.0.1.1 的轻量级应用框架，提供组件扫描与依赖注入、FXML 视图、窗口辅助类、国际化、设置持久化、任务管理和快捷键事件等基础能力。项目使用
 Java 25。
