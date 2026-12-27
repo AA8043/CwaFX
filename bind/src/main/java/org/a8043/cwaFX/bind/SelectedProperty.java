@@ -24,4 +24,12 @@ public interface SelectedProperty<T> extends SelectionBuilder<T>, Property<T> {
      */
     @Override
     void setValue(T value);
+
+    /**
+     * Links two selected properties and follows their current paths.
+     * @param peer the other selected property
+     */
+    default void bindBidirectional(SelectedProperty<T> peer) {
+        bindBidirectional((Property<T>) peer);
+    }
 }

@@ -85,8 +85,10 @@ final class SwitchingValue<S, T> extends DerivedValue<T> {
     }
 
     static Observable contentDependency(ObservableValue<?> source) {
+        // JavaFX collection-valued properties already invalidate on content changes.
         if (source instanceof ObservableListValue<?> || source instanceof ObservableSetValue<?>
             || source instanceof ObservableMapValue<?, ?> || source instanceof ListValue<?, ?>
+            || source instanceof SelectedListProperty<?>
             || source instanceof SwitchingValue<?, ?> selection && selection.trackContents) return null;
         return source.getValue() instanceof Observable contents ? contents : null;
     }

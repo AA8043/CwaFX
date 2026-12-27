@@ -6,7 +6,11 @@ import javafx.beans.value.ObservableValue;
 import javafx.collections.ObservableList;
 import javafx.collections.ObservableMap;
 import javafx.collections.ObservableSet;
+import javafx.util.Subscription;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.*;
 
@@ -15,7 +19,12 @@ import java.util.function.*;
  *
  * @param <T> the value type
  */
-public interface SelectionBuilder<T> extends Binding<T> {
+public interface SelectionBuilder<T> extends Binding<T>, AutoCloseable {
+    /** Releases this binding in the same way as {@link #dispose()}. */
+    @Override
+    default void close() {
+        dispose();
+    }
     @Override
     default <R> SelectionBuilder<R> map(Function<? super T, ? extends R> mapper) {
         Objects.requireNonNull(mapper, "mapper");
@@ -48,6 +57,40 @@ public interface SelectionBuilder<T> extends Binding<T> {
     }
 
     /**
+     * Maps a non-null input to a boxed long, or returns null for a null input.
+     *
+     * @param mapper the long transformation
+     * @return a binding to the transformed value
+     */
+    default SelectionBuilder<Long> mapToLong(ToLongFunction<? super T> mapper) {
+        Objects.requireNonNull(mapper, "mapper");
+        return map(mapper::applyAsLong);
+    }
+
+    /**
+     * Maps a non-null input to a boxed double, or returns null for a null input.
+     *
+     * @param mapper the double transformation
+     * @return a binding to the transformed value
+     */
+    default SelectionBuilder<Double> mapToDouble(ToDoubleFunction<? super T> mapper) {
+        Objects.requireNonNull(mapper, "mapper");
+        return map(mapper::applyAsDouble);
+    }
+
+    /**
+     * Casts each non-null value, throwing when an evaluated value does not match the type.
+     *
+     * @param valueType the target reference type
+     * @param <R> the target type
+     * @return a binding that checks its values against the target type
+     */
+    default <R> SelectionBuilder<R> cast(Class<R> valueType) {
+        Objects.requireNonNull(valueType, "valueType");
+        return map(valueType::cast);
+    }
+
+    /**
      * Maps a non-null input to a string.
      *
      * @param mapper the string transformation
@@ -77,6 +120,46 @@ public interface SelectionBuilder<T> extends Binding<T> {
     }
 
     /**
+     * Retains the most recent non-null value, starting at construction.
+     *
+     * @return a binding to the last non-null value
+     */
+    default SelectionBuilder<T> filterNotNull() {
+        return filter(value -> true);
+    }
+
+    /**
+     * Passes through this value and acts on subsequent non-null changes during observation.
+     *
+     * @param action the callback for new non-null values
+     * @return a binding to the original value
+     */
+    default SelectionBuilder<T> tap(Consumer<? super T> action) {
+        return ValueBindings.tap(this, action);
+    }
+
+    /**
+     * An alias for {@link #tap(Consumer)}.
+     *
+     * @param action the callback for new non-null values
+     * @return a binding to the original value
+     */
+    default SelectionBuilder<T> peek(Consumer<? super T> action) {
+        return tap(action);
+    }
+
+    /**
+     * Subscribes to subsequent value changes, including changes to null.
+     *
+     * @param action the callback for each new value
+     * @return the subscription used to remove the callback
+     */
+    default Subscription onChange(Consumer<? super T> action) {
+        Objects.requireNonNull(action, "action");
+        return subscribe((before, after) -> action.accept(after));
+    }
+
+    /**
      * Suppresses invalidations for successive equal values.
      *
      * @return a binding that invalidates when the value changes according to {@link Objects#equals}
@@ -101,6 +184,28 @@ public interface SelectionBuilder<T> extends Binding<T> {
         return ValueBindings.compute(this, () -> {
             T value = getValue();
             return value == null ? fallback.get() : value;
+        });
+    }
+
+    /**
+     * Throws {@link NoSuchElementException} when a null value is evaluated.
+     *
+     * @return a binding that requires a non-null value
+     */
+    default SelectionBuilder<T> orElseThrow() {
+        return orElseThrow(NoSuchElementException::new);
+    }
+
+    /**
+     * Throws the supplied unchecked exception when a null value is evaluated.
+     *
+     * @param exception the exception factory, called when the input is null
+     * @return a binding that requires a non-null value
+     */
+    default SelectionBuilder<T> orElseThrow(Supplier<? extends RuntimeException> exception) {
+        Objects.requireNonNull(exception, "exception");
+        return orElseGet(() -> {
+            throw exception.get();
         });
     }
 
@@ -180,6 +285,18 @@ public interface SelectionBuilder<T> extends Binding<T> {
     }
 
     /**
+     * Follows a writable list property and observes its current contents.
+     *
+     * @param selector the function selecting the list property for each non-null input
+     * @param <E> the element type
+     * @return a writable binding that follows the selected list property
+     */
+    default <E> SelectedListProperty<E> selectListProperty(
+        Function<? super T, ? extends Property<ObservableList<E>>> selector) {
+        return new WritableListSelection<>(this, selector);
+    }
+
+    /**
      * Tracks the selected set reference and its contents.
      *
      * @param selector the function selecting the observable set reference
@@ -244,6 +361,63 @@ public interface SelectionBuilder<T> extends Binding<T> {
     default <U, R> SelectionBuilder<R> combine(ObservableValue<? extends U> other,
                                                BiFunction<? super T, ? super U, ? extends R> combiner) {
         return CwaBind.combine(this, other, combiner);
+    }
+
+    /**
+     * Uses the first non-null value, preferring this source.
+     *
+     * @param other the alternate source
+     * @return a binding to the first available value
+     */
+    default SelectionBuilder<T> merge(ObservableValue<? extends T> other) {
+        return CwaBind.merge(this, other);
+    }
+
+    /**
+     * Combines two values whenever both are non-null.
+     *
+     * @param other the second input
+     * @param combiner the function applied to both values
+     * @param <U> the second input type
+     * @param <R> the result type
+     * @return a binding to the result
+     */
+    default <U, R> SelectionBuilder<R> zip(ObservableValue<? extends U> other,
+                                          BiFunction<? super T, ? super U, ? extends R> combiner) {
+        return combine(other, combiner);
+    }
+
+    /**
+     * Combines this value with two further inputs whenever all three are non-null.
+     *
+     * @param second the second input
+     * @param third the third input
+     * @param combiner the function applied to the three values
+     * @param <U> the second input type
+     * @param <V> the third input type
+     * @param <R> the result type
+     * @return a binding to the result
+     */
+    default <U, V, R> SelectionBuilder<R> combine(ObservableValue<? extends U> second,
+                                                 ObservableValue<? extends V> third,
+                                                 TriFunction<? super T, ? super U, ? super V, ? extends R> combiner) {
+        return CwaBind.combine(this, second, third, combiner);
+    }
+
+    /**
+     * Combines this value and the remaining inputs in order once every input is non-null.
+     *
+     * @param others the sources that follow this value
+     * @param combiner the function applied to the immutable list of current values
+     * @param <R> the result type
+     * @return a binding to the result
+     */
+    default <R> SelectionBuilder<R> combine(List<? extends ObservableValue<? extends T>> others,
+                                            Function<? super List<T>, ? extends R> combiner) {
+        List<ObservableValue<? extends T>> inputs = new ArrayList<>();
+        inputs.add(this);
+        inputs.addAll(others);
+        return CwaBind.combine(inputs, combiner);
     }
 
     /**

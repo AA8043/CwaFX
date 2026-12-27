@@ -5,6 +5,7 @@ import javafx.beans.value.ObservableValue;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -84,6 +85,41 @@ final class ValueBindings {
                 T current = source.getValue();
                 if (!Objects.equals(previous, current)) {
                     previous = current;
+                    invalidate();
+                }
+            }
+
+            @Override
+            protected void stopObserving() {
+                previous = null;
+            }
+        };
+    }
+
+    static <T> SelectionBuilder<T> tap(ObservableValue<T> source, Consumer<? super T> action) {
+        Objects.requireNonNull(action, "action");
+        return new DerivedValue<>() {
+            private T previous;
+
+            @Override
+            protected T computeValue() {
+                return source.getValue();
+            }
+
+            @Override
+            protected void startObserving() {
+                watch(List.of(source));
+                previous = source.getValue();
+            }
+
+            @Override
+            protected void dependencyInvalidated(Observable ignored) {
+                try {
+                    T current = source.getValue();
+                    T before = previous;
+                    previous = current;
+                    if (current != null && !Objects.equals(current, before)) action.accept(current);
+                } finally {
                     invalidate();
                 }
             }

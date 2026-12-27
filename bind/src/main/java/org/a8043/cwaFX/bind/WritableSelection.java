@@ -7,12 +7,14 @@ import javafx.beans.value.ObservableValue;
 import java.util.*;
 import java.util.function.Function;
 
-final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedProperty<T> {
+class WritableSelection<S, T> extends DerivedValue<T> implements SelectedProperty<T> {
     private final ObservableValue<? extends S> root;
     private final Function<? super S, ? extends Property<T>> selector;
     private final Class<T> valueType;
-    private final Map<Property<T>, BidirectionalLink<T>> links = new IdentityHashMap<>();
+    private final BidirectionalLink.Endpoint<T> endpoint = new BidirectionalLink.Endpoint<>(this, this);
+    private S activeOwner;
     private Property<T> active;
+    private Leaf<S, T> nextLeaf;
     private Property<T> writing;
     private boolean writeInvalidated;
     private ObservableValue<? extends T> boundSource;
@@ -26,19 +28,25 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
 
     @Override
     protected T computeValue() {
-        Property<T> leaf = isObserving() ? active : selectLeaf();
+        Property<T> leaf = currentLeaf();
         return leaf == null ? null : leaf.getValue();
     }
 
     @Override
     protected void startObserving() {
-        active = selectLeaf();
+        selectActiveLeaf();
         watchPath();
+    }
+
+    protected Observable contentsDependency(Property<T> leaf) {
+        return null;
     }
 
     @Override
     protected void stopObserving() {
+        activeOwner = null;
         active = null;
+        nextLeaf = null;
     }
 
     @Override
@@ -51,9 +59,8 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
         Property<T> previous = active;
         try {
             if (input == root) {
-                active = null;
                 try {
-                    active = selectLeaf();
+                    selectActiveLeaf();
                 } finally {
                     watchPath();
                 }
@@ -71,7 +78,7 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
     public void setValue(T value) {
         requireOpen();
         if (isBound()) throw new IllegalStateException("A bound selection cannot be written directly");
-        Property<T> leaf = isObserving() ? active : selectLeaf();
+        Property<T> leaf = currentLeaf();
         if (leaf == null) throw new IllegalStateException("The selected property is absent");
         if (writeTo(leaf, value)) publishChange(false);
     }
@@ -81,7 +88,7 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
         requireOpen();
         Objects.requireNonNull(source, "source");
         if (source == this) throw new IllegalArgumentException("A property cannot bind to itself");
-        if (!links.isEmpty()) throw new IllegalStateException("The selected property has a bidirectional binding");
+        if (endpoint.hasLinks()) throw new IllegalStateException("The selected property has a bidirectional binding");
         if (source == boundSource) return;
 
         ObservableValue<? extends T> previous = boundSource;
@@ -93,8 +100,13 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
             changed = applyBoundValue();
         } catch (RuntimeException | Error failure) {
             boundSource = previous;
-            watchPath();
-            if (previous == null) releaseObservation();
+            try {
+                watchPath();
+            } catch (RuntimeException | Error rollback) {
+                if (failure != rollback) failure.addSuppressed(rollback);
+            } finally {
+                if (previous == null) releaseObservation();
+            }
             throw failure;
         }
         if (changed) publishChange(false);
@@ -118,25 +130,24 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
         requireOpen();
         Objects.requireNonNull(peer, "peer");
         if (peer == this) throw new IllegalArgumentException("A property cannot bind to itself");
-        if (links.containsKey(peer)) return;
+        if (endpoint.linkTo(peer) != null) return;
         if (isBound() || peer.isBound()) throw new IllegalStateException("A linked property is already bound");
-        new BidirectionalLink<>(this, peer).connect();
+        new BidirectionalLink<>(endpoint, peer).connect();
     }
 
     @Override
     public void unbindBidirectional(Property<T> peer) {
         Objects.requireNonNull(peer, "peer");
-        BidirectionalLink<T> link = links.get(peer);
+        BidirectionalLink<T> link = endpoint.linkTo(peer);
         if (link != null) link.disconnect();
     }
 
-    void addLink(Property<T> peer, BidirectionalLink<T> link) {
-        holdObservation();
-        links.put(peer, link);
+    BidirectionalLink.Endpoint<T> endpoint() {
+        return endpoint;
     }
 
-    void removeLink(Property<T> peer, BidirectionalLink<T> link) {
-        if (links.remove(peer, link)) releaseObservation();
+    boolean tracksListContents() {
+        return false;
     }
 
     boolean hasActiveLeaf() {
@@ -145,7 +156,8 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
 
     @Override
     public Object getBean() {
-        return null;
+        Property<T> leaf = isDisposed() ? null : currentLeaf();
+        return leaf == null ? null : leaf.getBean();
     }
 
     @Override
@@ -156,21 +168,45 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
     @Override
     public void dispose() {
         unbind();
-        for (BidirectionalLink<T> link : List.copyOf(links.values())) link.disconnect();
+        endpoint.disconnectAll();
         super.dispose();
     }
 
-    private Property<T> selectLeaf() {
-        S owner = root.getValue();
+    private Property<T> selectLeaf(S owner) {
         Property<T> leaf = owner == null ? null : selector.apply(owner);
         if (leaf == this) throw new IllegalArgumentException("A property cannot select itself");
         return leaf;
     }
 
+    private Property<T> currentLeaf() {
+        return isObserving() ? active : selectLeaf(root.getValue());
+    }
+
+    private void selectActiveLeaf() {
+        active = null;
+        activeOwner = root.getValue();
+        Leaf<S, T> prepared = nextLeaf;
+        nextLeaf = null;
+        active = prepared != null && prepared.owner() == activeOwner ? prepared.property() : selectLeaf(activeOwner);
+    }
+
+    protected final Property<T> leafForContentBinding() {
+        S owner = root.getValue();
+        if (!isObserving()) return selectLeaf(owner);
+        if (owner == activeOwner) return active;
+        // Both ends can share a root whose invalidation has only reached one end so far.
+        if (nextLeaf == null || nextLeaf.owner() != owner) nextLeaf = new Leaf<>(owner, selectLeaf(owner));
+        return nextLeaf.property();
+    }
+
     private void watchPath() {
-        List<Observable> inputs = new ArrayList<>(3);
+        List<Observable> inputs = new ArrayList<>(4);
         inputs.add(root);
-        if (active != null) inputs.add(active);
+        if (active != null) {
+            inputs.add(active);
+            Observable contents = contentsDependency(active);
+            if (contents != null) inputs.add(contents);
+        }
         if (boundSource != null) inputs.add(boundSource);
         watch(inputs);
     }
@@ -215,16 +251,14 @@ final class WritableSelection<S, T> extends DerivedValue<T> implements SelectedP
     }
 
     private void publishChange(boolean switchedPath) {
-        invalidate();
-        RuntimeException failure = null;
-        for (BidirectionalLink<T> link : List.copyOf(links.values())) {
-            try {
-                link.syncFrom(this, !switchedPath);
-            } catch (RuntimeException exception) {
-                if (failure == null) failure = exception;
-                else if (failure != exception) failure.addSuppressed(exception);
-            }
+        try {
+            if (tracksListContents() && !switchedPath && isObserving()) watchPath();
+        } finally {
+            invalidate();
         }
-        if (failure != null) throw failure;
+        endpoint.propagate(!switchedPath);
+    }
+
+    private record Leaf<S, T>(S owner, Property<T> property) {
     }
 }

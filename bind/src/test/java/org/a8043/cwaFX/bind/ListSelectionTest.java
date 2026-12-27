@@ -3,7 +3,9 @@ package org.a8043.cwaFX.bind;
 import javafx.beans.InvalidationListener;
 import javafx.beans.Observable;
 import javafx.beans.property.SimpleListProperty;
+import javafx.beans.property.SimpleMapProperty;
 import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.SimpleSetProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.ObservableMap;
@@ -12,11 +14,181 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ListSelectionTest {
+    @Test
+    void nativeCollectionPropertiesForwardExactlyOneInvalidationForContentChanges() {
+        var list = new SimpleListProperty<>(FXCollections.observableArrayList("a"));
+        var set = new SimpleSetProperty<>(FXCollections.observableSet("a"));
+        var map = new SimpleMapProperty<>(FXCollections.<String, Integer>observableHashMap());
+        var owner = CwaBind.constant("owner");
+        try (var listSize = CwaBind.selectList(list).size();
+             var setSize = owner.selectSet(ignored -> set).mapToInt(ObservableSet::size);
+             var mapSize = owner.selectMap(ignored -> map).mapToInt(ObservableMap::size)) {
+            List<Integer> invalidations = new ArrayList<>();
+            List.of(listSize, setSize, mapSize).forEach(size ->
+                size.addListener((InvalidationListener) ignored -> invalidations.add(size.getValue())));
+
+            list.add("b");
+            set.add("b");
+            map.put("b", 1);
+
+            assertEquals(List.of(2, 2, 1), invalidations);
+        }
+    }
+
+    @Test
+    void derivesOrderedSnapshotsAndScalarResultsFromCurrentListContents() {
+        var list = FXCollections.observableArrayList(3, null, 1, 3, 2);
+        var selection = CwaBind.list(list);
+        assertEquals(5, selection.size().getValue());
+        assertFalse(selection.isEmpty().getValue());
+        assertEquals(3, selection.first().getValue());
+        assertEquals(2, selection.last().getValue());
+        assertEquals(1, selection.findFirst(value -> value != null && value < 2).getValue());
+        assertEquals(1, selection.indexOf(null).getValue());
+        assertEquals(-1, selection.indexOf(8).getValue());
+        assertTrue(selection.contains(null).getValue());
+        assertNull(selection.elementAt(-1).getValue());
+        assertNull(selection.elementAt(5).getValue());
+        assertThrows(IllegalArgumentException.class, () -> selection.take(-1));
+        assertThrows(IllegalArgumentException.class, () -> selection.skip(-1));
+
+        assertEquals(Arrays.asList(1, 2, 3, 3, null), selection.sorted().getValue());
+        assertEquals(Arrays.asList(3, 3, 2, 1, null),
+            selection.sortedBy(value -> value == null ? null : -value).getValue());
+        assertEquals(Arrays.asList(3, null, 1, 2), selection.distinct().getValue());
+        assertEquals(Arrays.asList(3, null), selection.take(2).getValue());
+        assertEquals(List.of(1, 3, 2), selection.skip(2).getValue());
+        assertEquals(List.of(3, -3, 1, -1, 3, -3, 2, -2),
+            selection.concatMap(value -> value == null ? null : List.of(value, -value)).getValue());
+        assertEquals(Arrays.asList(3, null, 1, 2), new ArrayList<>(selection.toSet().getValue()));
+        assertEquals(1, selection.min(Comparator.nullsLast(Comparator.naturalOrder())).getValue());
+        assertEquals(3, selection.max(Comparator.nullsFirst(Comparator.naturalOrder())).getValue());
+        assertEquals(9.0, selection.sum(value -> value == null ? 0 : value).getValue());
+
+        assertThrows(IllegalStateException.class, () -> selection.toMap(value -> value, value -> value).getValue());
+        var map = selection.toMap(value -> value, value -> value == null ? 0 : value, Integer::sum).getValue();
+        assertEquals(Arrays.asList(3, null, 1, 2), new ArrayList<>(map.keySet()));
+        assertEquals(6, map.get(3));
+        assertThrows(UnsupportedOperationException.class, () -> map.put(0, 0));
+        assertThrows(UnsupportedOperationException.class, () -> selection.sorted().getValue().clear());
+        list.clear();
+        assertEquals(0.0, selection.sum(Integer::doubleValue).getValue());
+        assertNull(selection.first().getValue());
+        assertEquals(Map.of(), selection.toMap(value -> value, value -> value).getValue());
+
+        var missing = CwaBind.<ObservableList<Integer>>empty();
+        assertTrue(CwaBind.selectList(missing).isEmpty().getValue());
+        assertFalse(CwaBind.selectList(missing).contains(null).getValue());
+    }
+
+    @Test
+    void contentBindingFollowsEqualReferenceReplacementsAndPausesOnMissingPaths() {
+        var leftList = FXCollections.observableArrayList("a", "b");
+        var rightList = FXCollections.observableArrayList("peer");
+        var leftLeaf = new SimpleObjectProperty<>(leftList);
+        var rightLeaf = new SimpleListProperty<>(rightList);
+        var root = new SimpleObjectProperty<>(leftLeaf);
+        try (var left = CwaBind.select(root).selectListProperty(property -> property);
+             var right = CwaBind.selectedList(rightLeaf)) {
+            var size = left.size();
+            List<Integer> sizes = new ArrayList<>();
+            size.onChange(sizes::add);
+            left.bindContentBidirectional(right);
+            assertEquals(List.of("a", "b"), rightList);
+            assertSame(leftList, leftLeaf.get());
+            assertSame(rightList, rightLeaf.get());
+            FXCollections.reverse(rightList);
+            assertEquals(List.of("b", "a"), leftList);
+
+            var replacement = FXCollections.observableArrayList(leftList);
+            leftLeaf.set(replacement);
+            leftList.add("obsolete");
+            rightList.add("current");
+            assertEquals(List.of("b", "a", "current"), replacement);
+            assertEquals(List.of(3), sizes);
+
+            root.set(null);
+            rightList.add("while missing");
+            assertEquals(3, replacement.size());
+            var restored = FXCollections.observableArrayList("restored");
+            root.set(new SimpleObjectProperty<>(restored));
+            assertEquals(List.of("restored"), rightList);
+
+            var rightReplacement = FXCollections.observableArrayList("from right");
+            rightLeaf.set(rightReplacement);
+            assertEquals(List.of("from right"), restored);
+            right.unbindContentBidirectional(left);
+            rightReplacement.clear();
+            assertEquals(List.of("from right"), restored);
+            size.close();
+        }
+    }
+
+    @Test
+    void supportsSharedListsContentCyclesAndCleanupAfterRejectedTargets() {
+        var first = FXCollections.observableArrayList("a");
+        var second = FXCollections.observableArrayList("b");
+        var raw = FXCollections.observableArrayList("raw");
+        try (var left = CwaBind.selectedList(new SimpleListProperty<>(first));
+             var right = CwaBind.selectedList(new SimpleListProperty<>(second))) {
+            left.bindContentBidirectional(first);
+            left.bindContentBidirectional(right);
+            right.bindContentBidirectional(raw);
+            left.bindContentBidirectional(raw);
+            raw.add("from raw");
+            assertEquals(List.of("a", "from raw"), first);
+            assertEquals(first, second);
+
+            var rejecting = FXCollections.unmodifiableObservableList(FXCollections.observableArrayList("fixed"));
+            assertThrows(UnsupportedOperationException.class, () -> left.bindContentBidirectional(rejecting));
+            first.setAll("after rejection");
+            assertEquals(first, second);
+            assertEquals(first, raw);
+        }
+        first.add("after closing");
+        assertEquals(List.of("after rejection"), raw);
+    }
+
+    @Test
+    void selectionsSharingOneLeafLeaveItsFormerListAlone() {
+        var old = FXCollections.observableArrayList("old");
+        var replacement = FXCollections.observableArrayList("new");
+        var leaf = new SimpleListProperty<>(old);
+        try (var first = CwaBind.selectedList(leaf); var second = CwaBind.selectedList(leaf)) {
+            first.bindContentBidirectional(second);
+            leaf.set(replacement);
+            assertEquals(List.of("old"), old);
+            assertSame(replacement, second.getValue());
+        }
+    }
+
+    @Test
+    void replacesBothEndsTogetherWhenContentSelectionsShareARoot() {
+        record Pair(SimpleListProperty<String> left, SimpleListProperty<String> right) {}
+        var oldLeft = new SimpleListProperty<>(FXCollections.observableArrayList("old left"));
+        var oldRight = new SimpleListProperty<>(FXCollections.observableArrayList("old right"));
+        var path = new SimpleObjectProperty<>(new Pair(oldLeft, oldRight));
+        try (var root = CwaBind.select(path);
+             var left = root.selectListProperty(Pair::left);
+             var right = root.selectListProperty(Pair::right)) {
+            left.bindContentBidirectional(right);
+            var newLeft = new SimpleListProperty<>(FXCollections.observableArrayList("new left"));
+            var newRight = new SimpleListProperty<>(FXCollections.observableArrayList("new right"));
+            path.set(new Pair(newLeft, newRight));
+            assertEquals(List.of("old left"), oldRight.get());
+            assertEquals(List.of("new left"), newRight.get());
+            newRight.add("still connected");
+            assertEquals(List.of("new left", "still connected"), newLeft.get());
+        }
+    }
+
     @Test
     void observesElementPropertiesMembershipAndListReplacement() {
         var shared = new CountingProperty<>(2);

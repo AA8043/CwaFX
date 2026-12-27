@@ -13,6 +13,78 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SelectedPropertyTest {
     @Test
+    void propagatesThroughChainsDiamondsAndCyclesWithOneNativeEntryPoint() {
+        var nativePeer = new CountingProperty<>("initial");
+        try (var first = CwaBind.selected(new SimpleStringProperty("initial"));
+             var second = CwaBind.selected(new SimpleStringProperty("initial"));
+             var last = CwaBind.selected(new SimpleStringProperty("initial"))) {
+            first.bindBidirectional(nativePeer);
+            second.bindBidirectional(nativePeer);
+            first.bindBidirectional(last);
+            second.bindBidirectional(last);
+            assertEquals(1, nativePeer.listeners());
+
+            List<String> writes = new ArrayList<>();
+            last.onChange(writes::add);
+            nativePeer.set("through the diamond");
+            assertEquals("through the diamond", first.getValue());
+            assertEquals("through the diamond", second.getValue());
+            assertEquals(List.of("through the diamond"), writes);
+
+            first.bindBidirectional(second);
+            last.setValue("around the cycle");
+            assertEquals("around the cycle", nativePeer.getValue());
+            assertEquals("around the cycle", second.getValue());
+            first.unbindBidirectional(nativePeer);
+            assertEquals(1, nativePeer.listeners());
+        }
+        assertEquals(0, nativePeer.listeners());
+    }
+
+    @Test
+    void usesReadBackValuesAndContinuesPastARejectedBranch() {
+        var source = new SimpleObjectProperty<Number>(1);
+        var restricted = new SimpleObjectProperty<Number>(1) {
+            @Override
+            public void set(Number value) {
+                if (value.intValue() == 3) throw new IllegalArgumentException("Rejected value");
+                super.set(value);
+            }
+        };
+        var accepted = new SimpleObjectProperty<Number>(1);
+        try (var start = CwaBind.selected(source);
+             var coercing = CwaBind.selected(new SimpleIntegerProperty(1));
+             var guarded = CwaBind.selected(restricted);
+             var end = CwaBind.selected(accepted)) {
+            start.bindBidirectional(coercing);
+            coercing.bindBidirectional(guarded);
+            coercing.bindBidirectional(end);
+            assertThrows(IllegalArgumentException.class, () -> start.setValue(3.5));
+            assertEquals(3.5, start.getValue());
+            assertEquals(1, guarded.getValue());
+            assertEquals(3, end.getValue());
+            start.setValue(4.5);
+            assertEquals(4, guarded.getValue());
+            assertEquals(4, end.getValue());
+        }
+    }
+
+    @Test
+    void reportsTheBeanOfTheActiveInnerProperty() {
+        var first = new Object();
+        var second = new Object();
+        var owner = new SimpleObjectProperty<>(new SimpleStringProperty(first, "one"));
+        try (var selection = CwaBind.select(owner).selectProperty(property -> property)) {
+            assertSame(first, selection.getBean());
+            selection.addListener((InvalidationListener) ignored -> {});
+            owner.set(new SimpleStringProperty(second, "two"));
+            assertSame(second, selection.getBean());
+            owner.set(null);
+            assertNull(selection.getBean());
+        }
+    }
+
+    @Test
     void writesToTheCurrentLeafAndChecksThePathAndType() {
         var first = new CountingProperty<>("first");
         var second = new CountingProperty<>("second");

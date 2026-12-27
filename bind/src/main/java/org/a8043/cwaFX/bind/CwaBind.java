@@ -28,6 +28,71 @@ public final class CwaBind {
     }
 
     /**
+     * Creates a binding with a fixed value, which may be null.
+     *
+     * @param value the constant value
+     * @param <T> the value type
+     * @return a binding to the constant value
+     */
+    public static <T> SelectionBuilder<T> constant(T value) {
+        return ValueBindings.compute(List.of(), () -> value);
+    }
+
+    /**
+     * Creates a binding whose value is null.
+     *
+     * @param <T> the value type
+     * @return an empty binding
+     */
+    public static <T> SelectionBuilder<T> empty() {
+        return constant(null);
+    }
+
+    /**
+     * Wraps an existing property as a writable selection.
+     *
+     * @param property the property to wrap
+     * @param <T> the value type
+     * @return a writable binding to the property
+     */
+    public static <T> SelectedProperty<T> selected(Property<T> property) {
+        return new WritableSelection<>(constant(Objects.requireNonNull(property, "property")),
+            Function.identity(), null);
+    }
+
+    /**
+     * Wraps an existing list property as a writable selection that observes list contents.
+     *
+     * @param property the property to wrap
+     * @param <E> the element type
+     * @return a writable binding to the list property
+     */
+    public static <E> SelectedListProperty<E> selectedList(Property<ObservableList<E>> property) {
+        return new WritableListSelection<>(constant(Objects.requireNonNull(property, "property")), Function.identity());
+    }
+
+    /**
+     * Uses the first non-null value in argument order, or null if none exists.
+     *
+     * @param sources the candidate values in priority order
+     * @param <T> the value type
+     * @return a binding to the first available value
+     */
+    @SafeVarargs
+    public static <T> SelectionBuilder<T> merge(ObservableValue<? extends T>... sources) {
+        List<ObservableValue<? extends T>> inputs = List.of(sources);
+        return ValueBindings.compute(inputs, () -> {
+            Set<ObservableValue<? extends T>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (ObservableValue<? extends T> input : inputs) {
+                if (!visited.add(input)) continue;
+                T value = input.getValue();
+                if (value != null) return value;
+            }
+            return null;
+        });
+    }
+
+    /**
      * Starts a selection from a list that can be mutated in place.
      *
      * @param list the list to observe
@@ -105,6 +170,68 @@ public final class CwaBind {
             B right = first == second ? sameValue(left) : second.getValue();
             return right == null ? null : combiner.apply(left, right);
         });
+    }
+
+    /**
+     * Combines two values whenever both are non-null.
+     *
+     * @param first the first input
+     * @param second the second input
+     * @param combiner the function applied to both values
+     * @param <A> the first input type
+     * @param <B> the second input type
+     * @param <R> the result type
+     * @return a binding to the result
+     */
+    public static <A, B, R> SelectionBuilder<R> zip(ObservableValue<? extends A> first,
+                                                    ObservableValue<? extends B> second,
+                                                    BiFunction<? super A, ? super B, ? extends R> combiner) {
+        return combine(first, second, combiner);
+    }
+
+    /**
+     * Combines three values whenever all three are non-null.
+     *
+     * @param first the first input
+     * @param second the second input
+     * @param third the third input
+     * @param combiner the function applied to the three values
+     * @param <A> the first input type
+     * @param <B> the second input type
+     * @param <C> the third input type
+     * @param <R> the result type
+     * @return a binding to the result
+     */
+    public static <A, B, C, R> SelectionBuilder<R> combine(
+        ObservableValue<? extends A> first, ObservableValue<? extends B> second, ObservableValue<? extends C> third,
+        TriFunction<? super A, ? super B, ? super C, ? extends R> combiner) {
+        Objects.requireNonNull(combiner, "combiner");
+        return ValueBindings.compute(List.of(first, second, third), () -> {
+            A left = first.getValue();
+            if (left == null) return null;
+            B middle = first == second ? sameValue(left) : second.getValue();
+            if (middle == null) return null;
+            C right;
+            if (third == first) right = sameValue(left);
+            else if (third == second) right = sameValue(middle);
+            else right = third.getValue();
+            return right == null ? null : combiner.apply(left, middle, right);
+        });
+    }
+
+    /**
+     * Combines the inputs in argument order once every input is non-null.
+     *
+     * @param combiner the function applied to the immutable list of current values
+     * @param sources the input sources
+     * @param <T> the common input type
+     * @param <R> the result type
+     * @return a binding to the result
+     */
+    @SafeVarargs
+    public static <T, R> SelectionBuilder<R> combine(Function<? super List<T>, ? extends R> combiner,
+                                                     ObservableValue<? extends T>... sources) {
+        return combine(List.of(sources), combiner);
     }
 
     /**

@@ -10,11 +10,136 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class SelectionBuilderTest {
+    @Test
+    void deliversPairsInOrderWhenListenersUpdateTheSource() {
+        var source = new SimpleObjectProperty<>(0);
+        var selected = CwaBind.select(source);
+        List<String> events = new ArrayList<>();
+        selected.addListener((InvalidationListener) ignored -> {
+            if (selected.getValue() == 1) source.set(2);
+        });
+        selected.addListener((observable, before, after) -> {
+            assertSame(selected, observable);
+            events.add(before + " -> " + after);
+            if (after == 2) source.set(3);
+        });
+
+        source.set(1);
+
+        assertEquals(List.of("0 -> 1", "1 -> 2", "2 -> 3"), events);
+    }
+
+    @Test
+    void rollsBackAnEntireDependencyRegistrationAndRetriesOnRead() {
+        var retained = new CountingProperty<>(1);
+        var next = new CountingProperty<>(2);
+        var rejected = new SimpleObjectProperty<>(3) {
+            boolean reject = true;
+            int listeners;
+
+            @Override
+            public void addListener(InvalidationListener listener) {
+                super.addListener(listener);
+                listeners++;
+                if (reject) throw new IllegalStateException("Cannot add this listener yet");
+            }
+
+            @Override
+            public void removeListener(InvalidationListener listener) {
+                super.removeListener(listener);
+                listeners--;
+            }
+        };
+        class Rewire extends DerivedValue<Integer> {
+            @Override
+            protected Integer computeValue() {
+                return getDependencies().size();
+            }
+
+            @Override
+            protected void startObserving() {
+                watch(List.of(retained));
+            }
+
+            void replaceDependencies() {
+                try {
+                    watch(List.of(next, rejected));
+                } finally {
+                    invalidate();
+                }
+            }
+        }
+        try (var binding = new Rewire()) {
+            binding.addListener((InvalidationListener) ignored -> {});
+            assertThrows(IllegalStateException.class, binding::replaceDependencies);
+            assertEquals(0, next.listeners());
+            assertEquals(0, rejected.listeners);
+            assertEquals(1, retained.listeners());
+
+            rejected.reject = false;
+            assertEquals(2, binding.getValue());
+            assertEquals(1, next.listeners());
+            assertEquals(1, rejected.listeners);
+            assertEquals(0, retained.listeners());
+        }
+        assertEquals(0, next.listeners());
+        assertEquals(0, rejected.listeners);
+    }
+
+    @Test
+    void supportsTypedMapsFallbacksAndObservedSideEffects() {
+        var source = new CountingProperty<Number>(1);
+        var selection = CwaBind.select(source);
+        assertEquals(1L, selection.mapToLong(Number::longValue).getValue());
+        assertEquals(1.5, selection.mapToDouble(value -> value.doubleValue() + 0.5).getValue());
+        assertEquals(1, selection.cast(Integer.class).getValue());
+        assertThrows(ClassCastException.class, () -> selection.cast(Long.class).getValue());
+
+        List<Number> sideEffects = new ArrayList<>();
+        List<Number> changes = new ArrayList<>();
+        try (var tapped = selection.tap(sideEffects::add); var filtered = selection.filterNotNull()) {
+            assertEquals(1, tapped.getValue());
+            var onChange = tapped.onChange(changes::add);
+            source.set(2);
+            source.set(null);
+            assertEquals(2, filtered.getValue());
+            assertThrows(NoSuchElementException.class, selection.orElseThrow()::getValue);
+            assertThrows(IllegalArgumentException.class, selection.orElseThrow(IllegalArgumentException::new)::getValue);
+            onChange.unsubscribe();
+            source.set(3);
+            assertEquals(3, tapped.getValue());
+            assertEquals(List.of(2), sideEffects);
+            assertEquals(Arrays.asList(2, null), changes);
+        }
+        assertEquals(0, source.listeners());
+    }
+
+    @Test
+    void combinesTypedAndVariableInputsAndMergesInOrder() {
+        var first = new SimpleObjectProperty<String>();
+        var second = CwaBind.constant("b");
+        var selected = CwaBind.select(first);
+        var merged = selected.merge(second);
+        var zipped = CwaBind.zip(first, second, String::concat);
+        var triple = selected.combine(second, CwaBind.constant(3), (a, b, c) -> a + b + c);
+        assertEquals("b", merged.getValue());
+        assertNull(zipped.getValue());
+        assertNull(triple.getValue());
+        assertNull(CwaBind.empty().getValue());
+        first.set("a");
+        assertEquals("a", merged.getValue());
+        assertEquals("ab", zipped.getValue());
+        assertEquals("ab3", triple.getValue());
+        assertEquals("aba", CwaBind.combine(values -> String.join("", values), first, second, first).getValue());
+        assertEquals("ab", selected.combine(List.of(second), values -> String.join("", values)).getValue());
+    }
+
     @Test
     void followsOnlyTheCurrentPathAndRewiresEqualOwners() {
         var oldCity = new CountingProperty<>("Paris");

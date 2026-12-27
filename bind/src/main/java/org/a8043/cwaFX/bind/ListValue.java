@@ -27,8 +27,11 @@ final class ListValue<E, L extends List<E>> extends DerivedValue<L> implements L
 
     @Override
     protected void dependencyInvalidated(Observable input) {
-        if (input == source && trackContents) watchList();
-        invalidate();
+        try {
+            if (input == source && trackContents) watchList();
+        } finally {
+            invalidate();
+        }
     }
 
     private void watchList() {
