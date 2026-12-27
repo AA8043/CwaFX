@@ -3,7 +3,8 @@
 /.gradle
 /build/
 /core/build/
-/annotation-processor/build
+/annotation-processor/build/
+/bind/build/
 
 # IDEA
 

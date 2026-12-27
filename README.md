@@ -119,6 +119,7 @@ public class GreetingService {
 - [`docs/quick-start.md`](docs/quick-start.md)：从依赖、资源到第一个窗口
 - [`docs/components-and-lifecycle.md`](docs/components-and-lifecycle.md)：Bean、注入、生命周期和事件注解
 - [`docs/forms.md`](docs/forms.md)：动态表单、校验、提交事件和 FXML 声明
+- [`docs/cwa-bind.md`](docs/cwa-bind.md)：CwaBind 链式绑定、集合归约和属性写回
 - [`docs/commands.md`](docs/commands.md)：命令注册、搜索面板、菜单/快捷键接入和进程内自动化
 - [`docs/window-title-bars.md`](docs/window-title-bars.md)：Windows 原生标题栏换肤与 JavaFX 自定义标题栏迁移
 - [`docs/interface-and-tasks.md`](docs/interface-and-tasks.md)：窗口、FXML、模态框、通知和后台任务
