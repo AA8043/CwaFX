@@ -114,6 +114,24 @@ public class GreetingService {
 
 完整接入说明请参阅 [`docs/quick-start.md`](docs/quick-start.md)。
 
+## 静态工具
+
+`kit` 模块可独立使用，依赖坐标为 `io.github.aa8043:cwafx-kit:{版本}`。在 FXML 中导入 `LayoutUtil` 后，可用静态属性指定子节点的宽度和高度百分比。
+
+```xml
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.layout.StackPane?>
+<?import org.a8043.cwaFX.kit.LayoutUtil?>
+
+<StackPane xmlns:fx="http://javafx.com/fxml/1">
+    <Button text="确定" LayoutUtil.percentSize="50%, 25%" />
+</StackPane>
+```
+
+在 Java 中可以调用 `LayoutUtil.setPercentSize(button, "50%, 25%")`。两个百分比分别表示宽和高，范围为 `0%` 到 `100%`，支持小数。尺寸基于直接父容器 `Region` 的内容区，扣除内边距和边框。容器尺寸或边距变化、节点换到另一个父容器时，尺寸会自动更新。父容器需要由外层布局或程序分配尺寸。
+
+可调整大小的 `Region` 会用百分比尺寸约束布局。`Rectangle`、`ImageView` 等节点通过缩放改变视觉尺寸，定位仍使用缩放前的布局边界。节点暂时没有 `Region` 父容器时，分别使用自动计算尺寸或倍率 `1`。再次调用可替换百分比设置。
+
 ## 文档
 
 - [`docs/quick-start.md`](docs/quick-start.md)：从依赖、资源到第一个窗口

@@ -5,6 +5,7 @@
 /core/build/
 /annotation-processor/build/
 /bind/build/
+/kit/build/
 
 # IDEA
 
