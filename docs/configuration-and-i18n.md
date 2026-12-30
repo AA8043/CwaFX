@@ -144,7 +144,25 @@ modal.info=提示
 modal.ok=确定
 ```
 
-在代码中使用 `I18n.get("window.title")`。
+在代码中使用 `I18n.get("window.title")` 读取当前译文。需要让界面随语言切换更新时，绑定 `I18n.getProperty(key, args...)` 返回的只读属性。
+
+```java
+label.textProperty().bind(I18n.getProperty("window.ready"));
+```
+
+FXML 可以通过静态属性 `I18n.i18nKey` 绑定文本，属性值直接填写资源键。
+
+```xml
+<?import javafx.scene.control.Label?>
+<?import org.a8043.cwaFX.i18n.I18n?>
+
+<Label I18n.i18nKey="window.ready" />
+```
+
+`I18n.i18nKey` 支持 `Labeled`（包括 `Label`、`Button` 和 `MaterialButton`）、`Text`、`MenuItem`、`Tooltip`、`Tab` 和 `MaterialSwitch`。
+在 Java 中也可用 `I18n.setI18nKey(label, "window.ready")` 建立或替换文本绑定。
+
+在 JavaFX Application Thread 上调用 `I18n.load(Main.class, Locale.forLanguageTag("zh-CN"))` 即可切换语言。传入应用入口类以定位应用资源包，已绑定的文本会自动更新。
 
 ## 设置持久化
 

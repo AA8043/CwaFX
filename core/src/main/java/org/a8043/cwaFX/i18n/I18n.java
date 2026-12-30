@@ -1,7 +1,18 @@
 package org.a8043.cwaFX.i18n;
 
+import javafx.beans.binding.StringBinding;
+import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyStringProperty;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.scene.control.Labeled;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.Tab;
+import javafx.scene.control.Tooltip;
+import javafx.scene.text.Text;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.a8043.cwaFX.components.MaterialSwitch;
 
 import java.text.MessageFormat;
 import java.util.*;
@@ -13,8 +24,11 @@ import java.util.*;
  */
 @Slf4j
 public class I18n {
-    private static ResourceBundle appBundle;
-    private static ResourceBundle frameworkBundle = loadFrameworkBundle(Locale.getDefault());
+    private record Bundles(ResourceBundle application, ResourceBundle framework) {}
+
+    private static final ObjectProperty<Bundles> bundles =
+        new SimpleObjectProperty<>(new Bundles(null, loadFrameworkBundle(Locale.getDefault())));
+
     /**
      * Combined application and framework bundle for FXML loaders; use after application startup.
      */
@@ -22,25 +36,27 @@ public class I18n {
     private static final ResourceBundle bundle = new ResourceBundle() {
         @Override
         protected Object handleGetObject(String key) {
-            return appBundle != null && appBundle.containsKey(key)
-                ? appBundle.getObject(key) : frameworkBundle.getObject(key);
+            Bundles current = bundles.get();
+            return current.application() != null && current.application().containsKey(key)
+                ? current.application().getObject(key) : current.framework().getObject(key);
         }
 
         @Override
         public Enumeration<String> getKeys() {
-            Set<String> keys = new HashSet<>(frameworkBundle.keySet());
-            if (appBundle != null) keys.addAll(appBundle.keySet());
+            Bundles current = bundles.get();
+            Set<String> keys = new HashSet<>(current.framework().keySet());
+            if (current.application() != null) keys.addAll(current.application().keySet());
             return Collections.enumeration(keys);
         }
     };
 
     /**
-     * Initializes bundles for the application class loader and selected locale.
+     * Loads the application and framework bundles for the selected locale and updates translation bindings.
+     * Call on the JavaFX Application Thread when translations are bound to UI properties.
      */
     public static void load(Class<?> clazz, Locale locale) {
         log.info("Language: {}", locale.getDisplayName());
-        appBundle = loadAppBundle(locale, clazz.getClassLoader());
-        frameworkBundle = loadFrameworkBundle(locale);
+        bundles.set(new Bundles(loadAppBundle(locale, clazz.getClassLoader()), loadFrameworkBundle(locale)));
     }
 
     /**
@@ -60,6 +76,62 @@ public class I18n {
             str = key;
         }
         return MessageFormat.format(str, (Object[]) args);
+    }
+
+    /**
+     * Creates a read-only translation property that updates when {@link #load(Class, Locale)} is called.
+     * Formatting arguments are captured when the property is created.
+     *
+     * @param key the resource key
+     * @param args values substituted into the message pattern
+     * @return the observable formatted message
+     */
+    public static ReadOnlyStringProperty getProperty(String key, String... args) {
+        Objects.requireNonNull(key, "key");
+        String[] arguments = args == null ? null : args.clone();
+        StringBinding translation = new StringBinding() {
+            {
+                bind(bundles);
+            }
+
+            @Override
+            protected String computeValue() {
+                return I18n.get(key, arguments);
+            }
+        };
+        ReadOnlyStringWrapper property = new ReadOnlyStringWrapper();
+        property.bind(translation);
+        return property.getReadOnlyProperty();
+    }
+
+    /** Binds a labeled control's text to a translation, also usable as {@code I18n.i18nKey} in FXML. */
+    public static void setI18nKey(Labeled target, String key) {
+        target.textProperty().bind(getProperty(key));
+    }
+
+    /** Binds a text node's text to a translation. */
+    public static void setI18nKey(Text target, String key) {
+        target.textProperty().bind(getProperty(key));
+    }
+
+    /** Binds a menu item's text to a translation. */
+    public static void setI18nKey(MenuItem target, String key) {
+        target.textProperty().bind(getProperty(key));
+    }
+
+    /** Binds a tooltip's text to a translation. */
+    public static void setI18nKey(Tooltip target, String key) {
+        target.textProperty().bind(getProperty(key));
+    }
+
+    /** Binds a tab's text to a translation. */
+    public static void setI18nKey(Tab target, String key) {
+        target.textProperty().bind(getProperty(key));
+    }
+
+    /** Binds a MaterialSwitch's label text to a translation. */
+    public static void setI18nKey(MaterialSwitch target, String key) {
+        target.textProperty().bind(getProperty(key));
     }
 
     private static ResourceBundle loadAppBundle(Locale locale, ClassLoader classLoader) {
