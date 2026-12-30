@@ -1,0 +1,8 @@
+.material-list-view {
+    -cwa-list-accent: #4a90d9;
+    -fx-accent: -cwa-list-accent;
+}
+
+.material-list-view > .material-list-view-spinner {
+    -fx-spinner-color: -cwa-list-accent;
+}

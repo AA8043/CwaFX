@@ -394,6 +394,10 @@
     -cwa-combo-selected: #2f4a6b;
 }
 
+.material-list-view {
+    -cwa-list-accent: #5a9fe6;
+}
+
 /* 标签页 */
 
 .tab-pane {

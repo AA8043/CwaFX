@@ -86,6 +86,36 @@ city.setEditable(true);
 靠近屏幕边缘时会尽量保持对齐。无选中项时使用普通下拉位置。菜单按高度伸展和收缩，
 条目文字保持原尺寸，箭头同步旋转。
 
+## MaterialListView 列表
+
+`MaterialListView<T>` 继承 JavaFX `ListView<T>`，可通过 `items` 管理数据并使用自定义单元格。
+可见的新增项从左向右错开滑入。竖向滚轮默认平滑滚动，可通过 `smoothScrollEnabled` 切换。
+滑至底部时，列表内容会短暂回弹。
+
+```java
+MaterialListView<String> names = new MaterialListView<>();
+names.getItems().addAll("北京", "上海");
+names.setSmoothScrollEnabled(false);
+```
+
+```xml
+<?import org.a8043.cwaFX.components.MaterialListView?>
+<MaterialListView fx:id="names" xmlns:fx="http://javafx.com/fxml/1" smoothScrollEnabled="true"/>
+```
+
+设置 `loadMoreHandler` 后，空列表首次显示时开始加载，已有数据的列表在用户滚到底部时加载。
+加载时在列表底部显示圆形进度指示器，结果自动追加到可修改的 `items`。如果追加后仍可容纳全部项，
+列表继续请求数据，直到内容可滚动或回调返回空集合。替换加载回调或 `items` 会重新开始判断数据是否耗尽。
+
+```java
+names.setLoadMoreHandler(view -> source.fetchAsync(view.getEstimatedViewportItemCount()));
+names.setOnLoadFailed(error -> showError(error));
+```
+
+加载回调在 JavaFX 应用线程调用，应尽快返回 `CompletionStage`。失败时可再次向下滚动以重试。
+`loadingProperty()` 和 `estimatedViewportItemCountProperty()` 可绑定到应用界面。
+容量由视口尺寸与固定项尺寸或可见项的平均尺寸估算。未布局时为 `0`。两种项尺寸均不可用时按每项 `48px` 估算。
+
 ## MaterialProgressBar 进度条
 
 `MaterialProgressBar` 继承 JavaFX `ProgressBar`，保留 `progressProperty()`、`isIndeterminate()`、
