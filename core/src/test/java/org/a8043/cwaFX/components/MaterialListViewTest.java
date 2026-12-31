@@ -27,6 +27,8 @@ import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -185,16 +187,11 @@ class MaterialListViewTest {
 
     @Test
     void draggingTheVerticalScrollBarToItsEndLoadsMoreItems() throws Exception {
-        var requested = new CompletableFuture<Void>();
+        var batch = new CompletableFuture<List<Integer>>();
         try (Fixture fixture = onFx(() -> new Fixture(items(100)))) {
-            onFx(() -> {
-                fixture.list.setLoadMoreHandler(_ -> {
-                    requested.complete(null);
-                    return CompletableFuture.completedFuture(List.of());
-                });
-                ScrollBar bar = fixture.flow().lookupAll(".scroll-bar").stream()
-                    .map(ScrollBar.class::cast).filter(value -> value.getOrientation() == Orientation.VERTICAL)
-                    .findFirst().orElseThrow();
+            double fullBarHeight = onFx(() -> {
+                fixture.list.setLoadMoreHandler(_ -> batch);
+                ScrollBar bar = fixture.verticalBar();
                 Node thumb = bar.lookup(".thumb");
                 Point2D start = thumb.localToScene(thumb.getLayoutBounds().getCenterX(),
                     thumb.getLayoutBounds().getCenterY());
@@ -203,9 +200,75 @@ class MaterialListViewTest {
                 mouse(thumb, MouseEvent.MOUSE_DRAGGED, finish);
                 mouse(thumb, MouseEvent.MOUSE_RELEASED, finish);
                 assertEquals(1, fixture.flow().getPosition(), .001);
+                return bar.getHeight();
+            });
+            awaitFx(fixture.list::isLoading);
+            onFx(() -> {
+                fixture.root.layout();
+                assertTrue(fixture.spinner().isVisible());
+                assertEquals(fullBarHeight, fixture.verticalBar().getHeight(), .01);
+                assertTrue(fixture.flow().scrollPixels(-48) < 0);
+                assertEquals(fullBarHeight, fixture.verticalBar().getHeight(), .01);
+                fixture.root.layout();
+                assertEquals(fullBarHeight, fixture.verticalBar().getHeight(), .01);
                 return null;
             });
-            requested.get(5, TimeUnit.SECONDS);
+
+            batch.complete(List.of());
+            awaitFx(() -> !fixture.list.isLoading());
+            onFx(() -> {
+                fixture.root.layout();
+                assertFalse(fixture.spinner().isVisible());
+                assertEquals(fullBarHeight, fixture.verticalBar().getHeight(), .01);
+                return null;
+            });
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {7, 20})
+    void placesTheLoadingSpinnerBelowTheLastItem(int itemCount) throws Exception {
+        var batch = new CompletableFuture<List<Integer>>();
+        try (Fixture fixture = onFx(() -> new Fixture(items(itemCount)))) {
+            double fullViewportLength = onFx(() -> {
+                var flow = fixture.flow();
+                double length = flow.getViewportLength();
+                fixture.list.setLoadMoreHandler(_ -> batch);
+                if (itemCount * fixture.list.getFixedCellSize() > length) {
+                    flow.setPosition(1);
+                    fixture.root.layout();
+                }
+                scroll(flow, -40);
+                return length;
+            });
+            awaitFx(fixture.list::isLoading);
+            onFx(() -> {
+                fixture.root.layout();
+                var flow = fixture.flow();
+                var last = flow.getLastVisibleCell();
+                assertNotNull(last);
+                assertEquals(itemCount - 1, last.getIndex());
+                double viewportLength = flow.getViewportLength();
+                double lastBottom = last.getLayoutY() + last.getHeight();
+                assertTrue(last.getLayoutY() >= -1);
+                assertTrue(lastBottom <= viewportLength + 1,
+                    () -> "Last item ends at " + lastBottom + ", viewport ends at " + viewportLength);
+                var spinner = fixture.spinner();
+                assertTrue(spinner.isVisible());
+                double viewportBottom = flow.localToScene(0, viewportLength).getY();
+                double spinnerTop = spinner.localToScene(0, 0).getY();
+                assertEquals(6, spinnerTop - viewportBottom, 1);
+                return null;
+            });
+
+            batch.complete(List.of());
+            awaitFx(() -> !fixture.list.isLoading());
+            onFx(() -> {
+                fixture.root.layout();
+                assertFalse(fixture.spinner().isVisible());
+                assertEquals(fullViewportLength, fixture.flow().getViewportLength(), .01);
+                return null;
+            });
         }
     }
 
@@ -229,6 +292,9 @@ class MaterialListViewTest {
             awaitFx(() -> fixture.list.isLoading() && fixture.spinner().isVisible());
             assertTrue(initialEstimate.get() > 0);
             onFx(() -> {
+                fixture.root.layout();
+                double bottom = fixture.list.getHeight() - fixture.list.getInsets().getBottom();
+                assertEquals(6, bottom - fixture.spinner().getLayoutY() - fixture.spinner().getHeight(), 1);
                 scroll(fixture.list, -40);
                 scroll(fixture.list, -40);
                 return null;
@@ -270,20 +336,23 @@ class MaterialListViewTest {
         var attempts = new AtomicInteger();
         var received = new CompletableFuture<Throwable>();
         try (Fixture fixture = onFx(() -> new Fixture(items(20)))) {
-            onFx(() -> {
+            double fullViewportLength = onFx(() -> {
                 fixture.list.setOnLoadFailed(received::complete);
                 fixture.list.setLoadMoreHandler(_ -> attempts.getAndIncrement() == 0 ? first : stale);
                 fixture.flow().setPosition(1);
                 fixture.root.layout();
                 scroll(fixture.flow(), -40);
-                return null;
+                return fixture.flow().getViewportLength();
             });
             awaitFx(fixture.list::isLoading);
             var failure = new IllegalStateException("offline");
             first.completeExceptionally(failure);
             assertSame(failure, received.get(5, TimeUnit.SECONDS));
             onFx(() -> {
+                fixture.root.layout();
                 assertFalse(fixture.list.isLoading());
+                assertFalse(fixture.spinner().isVisible());
+                assertEquals(fullViewportLength, fixture.flow().getViewportLength(), .01);
                 assertEquals(items(20), fixture.list.getItems());
                 scroll(fixture.flow(), -40);
                 return null;
@@ -394,6 +463,12 @@ class MaterialListViewTest {
         @SuppressWarnings("unchecked")
         VirtualFlow<ListCell<Integer>> flow() {
             return (VirtualFlow<ListCell<Integer>>) list.lookup(".virtual-flow");
+        }
+
+        ScrollBar verticalBar() {
+            return flow().lookupAll(".scroll-bar").stream()
+                .map(ScrollBar.class::cast).filter(bar -> bar.getOrientation() == Orientation.VERTICAL)
+                .findFirst().orElseThrow();
         }
 
         MaterialSpinner spinner() {

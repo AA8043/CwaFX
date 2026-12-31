@@ -34,6 +34,7 @@ import java.util.Map;
 final class MaterialListViewSkin<T> extends ListViewSkin<T> {
     private static final double DEFAULT_CELL_LENGTH = 48;
     private static final double INSERT_DISTANCE = 12;
+    private static final double LOADING_FOOTER_PADDING = 6;
     private static final Duration INSERT_DURATION = Duration.millis(180);
     private static final Duration SCROLL_DURATION = Duration.millis(150);
 
@@ -56,6 +57,7 @@ final class MaterialListViewSkin<T> extends ListViewSkin<T> {
     private Window window;
     private double contentWidth;
     private double contentHeight;
+    private boolean loadingFooterLaidOut;
     private Timeline scrollAnimation;
     private double remainingScroll;
     private Timeline bounceAnimation;
@@ -300,12 +302,22 @@ final class MaterialListViewSkin<T> extends ListViewSkin<T> {
 
     @Override
     protected void layoutChildren(double x, double y, double width, double height) {
-        super.layoutChildren(x, y, width, height);
+        boolean showFooter = spinner.isVisible();
+        // A list that fits before loading may need to scroll once the footer takes up space.
+        boolean keepEnd = showFooter && !loadingFooterLaidOut && isVertical() && itemCount() > 0 && atEnd();
+        loadingFooterLaidOut = showFooter;
+        double padding = 2 * LOADING_FOOTER_PADDING;
+        double size = Math.min(spinner.prefWidth(-1), Math.max(0, Math.min(width, height - padding)));
+        double footerHeight = showFooter ? Math.min(height, size + padding) : 0;
         contentWidth = width;
-        contentHeight = height;
-        double size = Math.min(spinner.prefWidth(-1), Math.max(0, Math.min(width, height)));
-        spinner.resizeRelocate(x + (width - size) / 2, y + Math.max(0, height - size - 6), size, size);
-        spinner.toFront();
+        contentHeight = height - footerHeight;
+        flow.setLoadingFooterHeight(footerHeight);
+        super.layoutChildren(x, y, width, contentHeight);
+        if (keepEnd) flow.setPosition(1);
+        if (showFooter) {
+            spinner.resizeRelocate(x + (width - size) / 2, y + contentHeight + (footerHeight - size) / 2, size, size);
+            spinner.toFront();
+        }
         if (scene == null || window == null) updateCapacity(viewportLength());
     }
 
@@ -373,7 +385,11 @@ final class MaterialListViewSkin<T> extends ListViewSkin<T> {
 
     private void updateVisibility() {
         boolean showing = isShowing();
-        spinner.setVisible(showing && list.isLoading());
+        boolean showSpinner = showing && list.isLoading();
+        if (spinner.isVisible() != showSpinner) {
+            spinner.setVisible(showSpinner);
+            list.requestLayout();
+        }
         if (!showing) stopMotion();
     }
 
@@ -412,6 +428,40 @@ final class MaterialListViewSkin<T> extends ListViewSkin<T> {
     }
 
     private static final class ListFlow<T> extends VirtualFlow<ListCell<T>> {
+        private double loadingFooterHeight;
+
+        void setLoadingFooterHeight(double height) {
+            if (loadingFooterHeight == height) return;
+            loadingFooterHeight = height;
+            if (height == 0 && isVertical() && getVbar().isVisible()) {
+                // The flow itself can stay the same height if the list is resized at the same time.
+                double trackHeight = getHbar().isVisible() ? getHbar().getLayoutY() : getViewportLength();
+                getVbar().resize(getVbar().getWidth(), trackHeight);
+            }
+            requestLayout();
+        }
+
+        @Override
+        protected void layoutChildren() {
+            super.layoutChildren();
+            extendVerticalBar();
+        }
+
+        @Override
+        public double scrollPixels(double delta) {
+            double scrolled = super.scrollPixels(delta);
+            extendVerticalBar();
+            return scrolled;
+        }
+
+        private void extendVerticalBar() {
+            ScrollBar bar = getVbar();
+            if (loadingFooterHeight <= 0 || !isVertical() || !bar.isVisible()) return;
+
+            bar.resize(bar.getWidth(), getHeight() + loadingFooterHeight);
+            if (getHbar().isVisible()) bar.toFront();
+        }
+
         List<ListCell<T>> realizedCells() {
             return getCells();
         }
