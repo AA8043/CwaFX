@@ -3,7 +3,10 @@ package org.a8043.cwaFX.window;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
+import com.sun.jna.platform.win32.User32;
 import com.sun.jna.platform.win32.WinDef.HWND;
+import com.sun.jna.platform.win32.WinDef.LPARAM;
+import com.sun.jna.platform.win32.WinDef.WPARAM;
 import com.sun.jna.win32.StdCallLibrary;
 import javafx.application.Platform;
 import javafx.scene.Scene;
@@ -24,7 +27,11 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.a8043.cwaFX.window.TaskbarProgressBackend.Progress;
+import static org.a8043.cwaFX.window.TaskbarProgressBackend.State;
 
 /**
  * Actual Win32/DWM integration. Requires a Windows desktop; intentionally skipped on other platforms.
@@ -35,6 +42,43 @@ class WindowsTitleBarNativeTest {
     @BeforeAll
     static void startToolkit() throws Exception {
         WindowChromeTest.startToolkit();
+    }
+
+    @Test
+    void taskbarProgressUsesEachWindowHandleAndCoexistsWithNativeTitleBar() throws Exception {
+        assumeTrue(User32.INSTANCE.FindWindow("Shell_TrayWnd", null) != null, "Requires an Explorer taskbar");
+        TitleBarBackend titleBars = TitleBarBackend.current();
+        assumeTrue(titleBars.capabilities().supports(TitleBarMode.NATIVE));
+        Fixture first = onFx(() -> fixture(WindowOptions.nativeTitleBar(TitleBarAppearance.DEFAULT), titleBars));
+        try {
+            Fixture second = onFx(() -> fixture(WindowOptions.system(), titleBars));
+            try {
+                onFx(() -> {
+                    assertNotEquals(first.hwnd, second.hwnd);
+                    var taskbar = new WindowsTaskbarProgressBackend();
+                    try (var firstProgress = taskbar.open(first.stage); var secondProgress = taskbar.open(second.stage)) {
+                        firstProgress.apply(new Progress(State.NORMAL, 0.3));
+                        secondProgress.apply(Progress.INDETERMINATE);
+                        firstProgress.apply(Progress.CLEAR);
+                        User32.INSTANCE.SendMessage(first.hwnd, 0x0010, new WPARAM(0), new LPARAM(0)); // WM_CLOSE
+                        assertFalse(first.stage.isShowing());
+                        secondProgress.apply(new Progress(State.NORMAL, 0.7));
+                        secondProgress.apply(Progress.CLEAR);
+                    }
+                    return null;
+                });
+            } finally {
+                onFx(() -> {
+                    second.close();
+                    return null;
+                });
+            }
+        } finally {
+            onFx(() -> {
+                first.close();
+                return null;
+            });
+        }
     }
 
     @Test

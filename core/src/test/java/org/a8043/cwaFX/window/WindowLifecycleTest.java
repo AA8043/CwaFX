@@ -136,6 +136,27 @@ class WindowLifecycleTest {
     }
 
     @Test
+    void taskbarProgressRejectsInvalidValuesAndRequiresAnActiveFxWindow() throws Exception {
+        Window window = onFx(() -> {
+            Window result = fixture().create("taskbar");
+            result.setTaskbarProgress(0);
+            result.setTaskbarProgress(1);
+            for (double invalid : new double[]{-0.01, 1.01, Double.NaN, Double.POSITIVE_INFINITY}) {
+                assertThrows(IllegalArgumentException.class, () -> result.setTaskbarProgress(invalid));
+            }
+            assertThrows(NullPointerException.class, () -> result.bindTaskbarProgress(null));
+            return result;
+        });
+        assertThrows(IllegalStateException.class, window::setTaskbarProgressIndeterminate);
+        onFx(() -> {
+            window.clearTaskbarProgress();
+            window.dispose();
+            assertThrows(IllegalStateException.class, window::clearTaskbarProgress);
+            return null;
+        });
+    }
+
+    @Test
     void disposeClearsRegistrationsListenersTimersAndPagesDespiteCallbackFailure() throws Exception {
         onFx(() -> {
             Fixture fixture = fixture();

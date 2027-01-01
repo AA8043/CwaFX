@@ -41,6 +41,16 @@ final class JavaFxWindowPeer implements WindowChrome.Peer {
             invoke(visibleChanging, null, stage, true);
             peer = invoke(getPeer, null, stage);
         }
+        return rawHandle(peer);
+    }
+
+    long currentHandle(Stage stage) {
+        Window.requireFxThread();
+        return rawHandle(invoke(getPeer, null, stage));
+    }
+
+    private long rawHandle(Object peer) {
+        if (peer == null) throw new IllegalStateException("JavaFX window has no native peer.");
         long handle = (long) invoke(getRawHandle, peer);
         if (handle == 0) throw new IllegalStateException("JavaFX created a null native window handle.");
         return handle;
@@ -71,7 +81,7 @@ final class JavaFxWindowPeer implements WindowChrome.Peer {
     }
 
     private static IllegalStateException unavailable(Throwable cause) {
-        return new IllegalStateException("Native title bar appearance requires JavaFX internal access. Add "
+        return new IllegalStateException("Native window integration requires JavaFX internal access. Add "
                                          + "--add-exports=javafx.graphics/com.sun.javafx.stage=ALL-UNNAMED and "
                                          + "--add-exports=javafx.graphics/com.sun.javafx.tk=ALL-UNNAMED "
                                          + "(use the CwaFX module name instead of ALL-UNNAMED when CwaFX is a named module).",

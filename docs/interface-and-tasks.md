@@ -444,3 +444,33 @@ JavaFX 不可用或调用线程等待 FX 时被中断，也会向调用者抛出
 线程池完成后退出。`close()` 不等待线程池终止，继续运行的任务仍可能延迟 JVM 退出。
 
 `tasks.asEventStream(taskFactory)` 为每次订阅和重试创建一个新 Task，沿用任务池、队列容量和活动任务列表。任务移出列表后，成功结果通过事件流交付，任务失败交给订阅的错误回调。关闭订阅会取消尚未完成的 Task。服务关闭时，独立订阅静默结束，已提交任务按 `cancelTasksOnShutdown` 处理。[事件流操作符](components-and-lifecycle.md#用户事件)
+
+### 窗口任务栏进度
+
+在 JavaFX Application Thread 上设置某个 `Window` 的任务栏进度。
+确定进度使用从 `0.0` 到 `1.0` 的有限值。不确定进度和清除各有独立方法。
+
+```java
+window.setTaskbarProgressIndeterminate();
+window.setTaskbarProgress(0.45);
+window.clearTaskbarProgress();
+```
+
+也可以绑定单个 JavaFX `Task`。任务处于 `SCHEDULED` 或 `RUNNING` 时显示进度，未知进度显示为不确定状态。
+任务成功、取消或失败时自动清除并解绑。手动设置或绑定另一个任务也会解除原绑定。
+
+```java
+window.bindTaskbarProgress(task);
+tasks.executeTask(task);
+```
+
+窗口隐藏时保留最新进度，再次显示时恢复。销毁窗口时释放绑定。
+目前由 Windows 在具有任务栏按钮的窗口上显示进度，其他平台可调用相同 API。
+JavaFX 在 module path 上且 CwaFX 在 classpath 上时，Windows 后端需要以下 JVM 参数。
+
+```text
+--add-exports=javafx.graphics/com.sun.javafx.stage=ALL-UNNAMED
+--add-exports=javafx.graphics/com.sun.javafx.tk=ALL-UNNAMED
+```
+
+CwaFX 作为命名模块运行时，将 `ALL-UNNAMED` 改为 CwaFX 的模块名。

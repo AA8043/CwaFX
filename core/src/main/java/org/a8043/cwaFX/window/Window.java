@@ -6,6 +6,7 @@ import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
+import javafx.concurrent.Task;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -62,6 +63,7 @@ public class Window {
     private final StackPane pane = new StackPane();
     private final Scene scene;
     private final WindowChrome chrome;
+    private WindowTaskbarProgress taskbarProgress;
     private boolean applyingChrome;
     private VBox notificationContainer;
     /** {@return the live placement state used to persist the window's normal bounds and maximized preference} */
@@ -223,6 +225,57 @@ public class Window {
     }
 
     /**
+     * Shows determinate taskbar progress and replaces any task binding. Call on the FX thread.
+     *
+     * @param progress a finite fraction between zero and one, inclusive
+     * @throws IllegalArgumentException if the fraction is outside that range or is not finite
+     * @throws IllegalStateException if called outside the FX thread or after disposal
+     */
+    public void setTaskbarProgress(double progress) {
+        requireActive();
+        if (!Double.isFinite(progress) || progress < 0 || progress > 1) {
+            throw new IllegalArgumentException("Taskbar progress must be a finite fraction between zero and one.");
+        }
+        taskbarProgress().set(new TaskbarProgressBackend.Progress(TaskbarProgressBackend.State.NORMAL, progress));
+    }
+
+    /**
+     * Shows indeterminate taskbar progress and replaces any task binding. Call on the FX thread.
+     */
+    public void setTaskbarProgressIndeterminate() {
+        requireActive();
+        taskbarProgress().set(TaskbarProgressBackend.Progress.INDETERMINATE);
+    }
+
+    /**
+     * Clears taskbar progress and removes any task binding. Call on the FX thread.
+     */
+    public void clearTaskbarProgress() {
+        requireActive();
+        if (taskbarProgress != null) taskbarProgress.set(TaskbarProgressBackend.Progress.CLEAR);
+    }
+
+    /**
+     * Tracks one task's progress while scheduled or running. An unsubmitted or finished task
+     * leaves progress hidden. Completion in any terminal state releases the binding.
+     * Call on the FX thread, before or after submitting the task.
+     *
+     * @param task the non-null task to track
+     */
+    public void bindTaskbarProgress(Task<?> task) {
+        requireActive();
+        Objects.requireNonNull(task, "task");
+        taskbarProgress().bind(task);
+    }
+
+    private WindowTaskbarProgress taskbarProgress() {
+        if (taskbarProgress == null) {
+            taskbarProgress = new WindowTaskbarProgress(stage, TaskbarProgressBackend.current());
+        }
+        return taskbarProgress;
+    }
+
+    /**
      * Displays the registered page and adds the current page, if present, to the back history.
      *
      * @param <T> the page parameter type
@@ -341,6 +394,7 @@ public class Window {
         navigation.requireIdle();
         disposed = true;
         List<Runnable> cleanup = new ArrayList<>();
+        if (taskbarProgress != null) cleanup.add(taskbarProgress::close);
         cleanup.add(chrome::close);
         cleanup.addAll(listenerCleanup);
         listenerCleanup.clear();

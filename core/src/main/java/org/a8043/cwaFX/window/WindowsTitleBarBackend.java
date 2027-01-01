@@ -1,19 +1,19 @@
 package org.a8043.cwaFX.window;
 
-import com.sun.jna.CallbackReference;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.platform.win32.Advapi32Util;
+import com.sun.jna.platform.win32.BaseTSD.DWORD_PTR;
 import com.sun.jna.platform.win32.User32;
 import com.sun.jna.platform.win32.Win32Exception;
 import com.sun.jna.platform.win32.WinDef.HWND;
 import com.sun.jna.platform.win32.WinDef.LPARAM;
 import com.sun.jna.platform.win32.WinDef.LRESULT;
+import com.sun.jna.platform.win32.WinDef.UINT_PTR;
 import com.sun.jna.platform.win32.WinDef.WPARAM;
 import com.sun.jna.platform.win32.WinNT.OSVERSIONINFOEX;
 import com.sun.jna.platform.win32.WinReg;
-import com.sun.jna.platform.win32.WinUser.WindowProc;
 import com.sun.jna.win32.StdCallLibrary;
 import com.sun.jna.win32.W32APIOptions;
 import javafx.scene.paint.Color;
@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import static org.a8043.cwaFX.window.WindowsWindowMessages.*;
+
 /**
  * Windows implementation of system title bar appearance.
  */
@@ -31,8 +33,6 @@ import java.util.concurrent.ConcurrentHashMap;
 final class WindowsTitleBarBackend implements TitleBarBackend {
     // Keep callbacks reachable for as long as Windows can call their function pointers.
     private static final Map<Long, Binding> LIVE = new ConcurrentHashMap<>();
-    private static final int GWLP_WNDPROC = -4;
-    private static final int WM_NCDESTROY = 0x82;
     private static final int WM_SETTINGCHANGE = 0x1a, WM_THEMECHANGED = 0x31a;
     private static final int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private static final int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -89,9 +89,7 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
 
     private final class Binding implements Session {
         private final HWND hwnd;
-        private final WindowProc callback = this::windowProc;
-        private final Pointer callbackPointer = CallbackReference.getFunctionPointer(callback);
-        private volatile Pointer previous;
+        private final SubclassProc callback = this::windowProc;
         private volatile boolean closed;
         private boolean installed;
         private volatile TitleBarAppearance appearance = TitleBarAppearance.DEFAULT;
@@ -104,28 +102,10 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
         void install() {
             if (!User32.INSTANCE.IsWindow(hwnd))
                 throw new IllegalStateException("JavaFX native window does not exist.");
-            previous = getProc(); // Publish before replacement: callbacks may start immediately.
-            if (previous == null) throw new IllegalStateException("Native window has no window procedure.");
-            setProc(callbackPointer);
-            installed = true;
-        }
-
-        private Pointer getProc() {
-            return Native.POINTER_SIZE == 8
-                ? User32.INSTANCE.GetWindowLongPtr(hwnd, GWLP_WNDPROC).toPointer()
-                : Pointer.createConstant(Integer.toUnsignedLong(User32.INSTANCE.GetWindowLong(hwnd, GWLP_WNDPROC)));
-        }
-
-        private void setProc(Pointer proc) {
-            Native.setLastError(0);
-            long replaced = Native.POINTER_SIZE == 8
-                ? Pointer.nativeValue(User32.INSTANCE.SetWindowLongPtr(hwnd, GWLP_WNDPROC, proc))
-                : Integer.toUnsignedLong(User32.INSTANCE.SetWindowLong(hwnd, GWLP_WNDPROC, (int) Pointer.nativeValue(proc)));
-            int error = Native.getLastError();
-            // LastError is only meaningful on a zero return; JNA's lazy symbol lookup may also set it.
-            if (replaced == 0 && error != 0) {
-                throw new IllegalStateException("Setting the Windows window procedure failed: " + error);
+            if (!Comctl32.INSTANCE.SetWindowSubclass(hwnd, callback, SUBCLASS_ID, new DWORD_PTR(0))) {
+                throw new IllegalStateException("SetWindowSubclass failed for the native title bar.");
             }
+            installed = true;
         }
 
         @Override
@@ -187,19 +167,16 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
                 throw new IllegalStateException("Native title bar callback failed.", nativeFailure);
         }
 
-        private LRESULT windowProc(HWND window, int message, WPARAM wParam, LPARAM lParam) {
+        private LRESULT windowProc(HWND window, int message, WPARAM wParam, LPARAM lParam,
+                                   UINT_PTR subclassId, DWORD_PTR reference) {
             try {
                 if (message == WM_NCDESTROY) {
-                    LRESULT result = forward(message, wParam, lParam);
                     closed = true;
-                    LIVE.remove(Pointer.nativeValue(hwnd.getPointer()), this);
-                    return result;
-                }
-                if (closed) return forward(message, wParam, lParam);
-                if ((message == WM_SETTINGCHANGE || message == WM_THEMECHANGED)
-                    && appearance.getTheme() == TitleBarAppearance.Theme.SYSTEM)
+                    Comctl32.INSTANCE.RemoveWindowSubclass(window, callback, subclassId);
+                } else if (!closed && (message == WM_SETTINGCHANGE || message == WM_THEMECHANGED)
+                    && appearance.getTheme() == TitleBarAppearance.Theme.SYSTEM) {
                     applyAttributes(appearance);
-                return forward(message, wParam, lParam);
+                }
             } catch (Throwable failure) {
                 // Never unwind a Java exception through a native WNDPROC stack.
                 if (nativeFailure == null) {
@@ -207,31 +184,23 @@ final class WindowsTitleBarBackend implements TitleBarBackend {
                                                               + Integer.toHexString(message) + " failed.", failure);
                     log.error("Native title bar callback failed", nativeFailure);
                 }
-                try {
-                    return forward(message, wParam, lParam);
-                } catch (Throwable forwardingFailure) {
-                    log.error("Could not forward the Windows message", forwardingFailure);
-                    return new LRESULT(0);
-                }
             }
-        }
-
-        private LRESULT forward(int message, WPARAM wParam, LPARAM lParam) {
-            Pointer proc = previous;
-            return proc == null ? User32.INSTANCE.DefWindowProc(hwnd, message, wParam, lParam)
-                : User32.INSTANCE.CallWindowProc(proc, hwnd, message, wParam, lParam);
+            try {
+                return Comctl32.INSTANCE.DefSubclassProc(window, message, wParam, lParam);
+            } catch (Throwable failure) {
+                log.error("Could not forward the Windows message", failure);
+                return new LRESULT(0);
+            } finally {
+                if (message == WM_NCDESTROY) LIVE.remove(Pointer.nativeValue(hwnd.getPointer()), this);
+            }
         }
 
         @Override
         public void close() {
             if (closed) return;
-            // If another library subclassed afterwards, fail rather than overwrite its procedure.
-            if (installed && User32.INSTANCE.IsWindow(hwnd)) {
-                if (!callbackPointer.equals(getProc())) {
-                    throw new IllegalStateException("Another library replaced the native window procedure; cannot safely detach.");
-                }
-                setProc(previous);
-                installed = false;
+            if (installed && User32.INSTANCE.IsWindow(hwnd)
+                && !Comctl32.INSTANCE.RemoveWindowSubclass(hwnd, callback, SUBCLASS_ID)) {
+                throw new IllegalStateException("RemoveWindowSubclass failed for the native title bar.");
             }
             closed = true;
             LIVE.remove(Pointer.nativeValue(hwnd.getPointer()), this);
