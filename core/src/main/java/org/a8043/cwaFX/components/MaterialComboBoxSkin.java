@@ -11,11 +11,15 @@ import javafx.geometry.BoundingBox;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Rectangle2D;
+import javafx.scene.AccessibleAttribute;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.IndexedCell;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollBar;
+import javafx.scene.control.Skin;
 import javafx.scene.control.skin.ComboBoxListViewSkin;
 import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.input.KeyCode;
@@ -29,6 +33,7 @@ import javafx.stage.PopupWindow;
 import javafx.stage.Screen;
 import javafx.stage.Window;
 import javafx.stage.WindowEvent;
+import javafx.util.Callback;
 import javafx.util.Duration;
 
 import java.util.ArrayList;
@@ -37,9 +42,11 @@ import java.util.List;
 final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
     private static final Duration ENTER_DURATION = Duration.millis(180);
     private static final Duration EXIT_DURATION = Duration.millis(120);
+    private static final Duration SELECTION_DURATION = Duration.millis(100);
 
     private final ComboBox<T> comboBox;
-    private final ListView<?> popupContent;
+    private final ListView<T> nativeList;
+    private final MaterialListView<T> popupContent;
     private final Node arrow;
     private final Rectangle revealClip = new Rectangle();
     private final Region popupBoundsSpacer = new Region();
@@ -51,6 +58,7 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
     private final EventHandler<MouseEvent> outsidePress = event -> dismissOutside(event.getTarget());
     private final EventHandler<ScrollEvent> outsideScroll = event -> dismissOutside(event.getTarget());
     private final EventHandler<MouseEvent> popupPress = this::dismissFromPopupBackground;
+    private final EventHandler<MouseEvent> popupRelease = this::dismissAfterSelection;
     private final EventHandler<KeyEvent> escapePressed = event -> {
         if (event.getCode() == KeyCode.ESCAPE && getSkinnable().isShowing()) {
             getSkinnable().hide();
@@ -67,16 +75,34 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
     private double collapsedBottom;
     private double menuOffset = Double.NaN;
     private Insets shadowInsets = Insets.EMPTY;
+    private boolean syncingSelection;
     private boolean closing;
     private boolean disposed;
 
+    @SuppressWarnings("unchecked")
     MaterialComboBoxSkin(MaterialComboBox<T> comboBox) {
         super(comboBox);
         this.comboBox = comboBox;
-        popupContent = (ListView<?>) getPopupContent();
-        popupContent.getStyleClass().add("material-combo-box-popup");
-        // The list has a separate scene once the native popup opens.
-        popupContent.getStylesheets().add(MaterialComboBox.STYLESHEET);
+        // The superclass keeps its list for value synchronization, default cells and row measurement.
+        nativeList = (ListView<T>) super.getPopupContent();
+        nativeList.setVisible(false);
+        popupContent = new MaterialListView<>() {
+            @Override
+            protected Skin<?> createDefaultSkin() {
+                return new MaterialListViewSkin<>(this, SELECTION_DURATION);
+            }
+
+            @Override
+            protected double computeMinHeight(double width) {
+                return nativeList.minHeight(width);
+            }
+
+            @Override
+            protected double computePrefHeight(double width) {
+                return nativeList.prefHeight(width);
+            }
+        };
+        configurePopupList();
         arrow = comboBox.lookup(".arrow-button > .arrow");
         popupBoundsSpacer.setManaged(false);
         popupBoundsSpacer.setMouseTransparent(true);
@@ -90,6 +116,72 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
         if (comboBox.isShowing()) show();
     }
 
+    private void configurePopupList() {
+        for (ListView<T> view : List.of(nativeList, popupContent)) {
+            view.getStyleClass().add("material-combo-box-popup");
+            view.getStylesheets().add(MaterialComboBox.STYLESHEET);
+        }
+        popupContent.setId(nativeList.getId());
+        popupContent.setManaged(false);
+        popupContent.setFocusTraversable(false);
+        // Keep the keyboard mappings JavaFX installs on combo box lists.
+        for (String key : List.of("selectFirstRowByDefault", "editableComboBox")) {
+            popupContent.getProperties().put(key, nativeList.getProperties().get(key));
+        }
+        popupContent.itemsProperty().bind(nativeList.itemsProperty());
+        popupContent.placeholderProperty().bind(nativeList.placeholderProperty());
+        updatePopupCellFactory();
+        popupContent.setOnKeyPressed(nativeList.getOnKeyPressed());
+        popupContent.addEventFilter(MouseEvent.MOUSE_RELEASED, popupRelease);
+        registerChangeListener(nativeList.getSelectionModel().selectedIndexProperty(), _ -> syncPopupSelection());
+        registerChangeListener(popupContent.getSelectionModel().selectedIndexProperty(), _ -> {
+            if (syncingSelection || !comboBox.isShowing() && popup == null) return;
+            syncingSelection = true;
+            try {
+                int selected = popupContent.getSelectionModel().getSelectedIndex();
+                if (selected < 0) nativeList.getSelectionModel().clearSelection();
+                else nativeList.getSelectionModel().clearAndSelect(selected);
+            } finally {
+                syncingSelection = false;
+            }
+        });
+        registerChangeListener(comboBox.visibleRowCountProperty(), _ -> popupContent.requestLayout());
+        registerChangeListener(comboBox.cellFactoryProperty(), _ -> updatePopupCellFactory());
+        registerChangeListener(comboBox.converterProperty(), _ -> popupContent.refresh());
+    }
+
+    private void updatePopupCellFactory() {
+        Callback<ListView<T>, ListCell<T>> factory = nativeList.getCellFactory();
+        popupContent.setCellFactory(factory);
+        nativeList.setCellFactory(_ -> factory.call(popupContent));
+    }
+
+    private void syncPopupSelection() {
+        if (syncingSelection) return;
+        int index = nativeList.getSelectionModel().getSelectedIndex();
+        if (index == popupContent.getSelectionModel().getSelectedIndex()) return;
+        syncingSelection = true;
+        try {
+            if (index < 0) popupContent.getSelectionModel().clearSelection();
+            else popupContent.getSelectionModel().clearAndSelect(index);
+        } finally {
+            syncingSelection = false;
+        }
+    }
+
+    @Override
+    public Node getPopupContent() {
+        return popupContent == null ? super.getPopupContent() : popupContent;
+    }
+
+    @Override
+    public Object queryAccessibleAttribute(AccessibleAttribute attribute, Object... parameters) {
+        if (attribute == AccessibleAttribute.FOCUS_ITEM && popupContent != null && comboBox.isShowing()) {
+            return popupContent.queryAccessibleAttribute(attribute, parameters);
+        }
+        return super.queryAccessibleAttribute(attribute, parameters);
+    }
+
     @Override
     public void show() {
         // ComboBoxListViewSkin can call show() from its constructor.
@@ -98,7 +190,12 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
         if (disposed || scene == null || !canShow(scene.getWindow())) return;
         if (popup != null && !closing) return;
 
+        syncPopupSelection();
         if (popup == null) {
+            nativeList.applyCss();
+            // Measuring the native list's width refreshes its virtual flow's item count.
+            nativeList.prefWidth(-1);
+            popupContent.requestLayout();
             Bounds owner = comboBox.localToScreen(comboBox.getLayoutBounds());
             setMenuWidth(owner == null ? comboBox.getWidth() : owner.getWidth());
             popupContent.setOpacity(0);
@@ -286,7 +383,15 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
 
     @Override
     protected void layoutChildren(double x, double y, double width, double height) {
-        super.layoutChildren(x, y, width, height);
+        // The superclass may clear and reselect the same value while laying out its list.
+        boolean wasSyncing = syncingSelection;
+        syncingSelection = true;
+        try {
+            super.layoutChildren(x, y, width, height);
+        } finally {
+            syncingSelection = wasSyncing;
+        }
+        syncPopupSelection();
         positionOverOwner();
     }
 
@@ -330,6 +435,15 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
         if (getSkinnable().isShowing() && !isWithin(event.getTarget(), popupContent)) {
             getSkinnable().hide();
         }
+    }
+
+    private void dismissAfterSelection(MouseEvent event) {
+        if (!isHideOnClick()) return;
+        for (Node node = event.getTarget() instanceof Node target ? target : null;
+             node != null && node != popupContent; node = node.getParent()) {
+            if (node instanceof ScrollBar) return;
+        }
+        comboBox.hide();
     }
 
     private static boolean isWithin(Object target, Node ancestor) {
@@ -405,6 +519,11 @@ final class MaterialComboBoxSkin<T> extends ComboBoxListViewSkin<T> {
     public void dispose() {
         disposed = true;
         super.hide();
+        popupContent.removeEventFilter(MouseEvent.MOUSE_RELEASED, popupRelease);
+        popupContent.setOnKeyPressed(null);
+        popupContent.itemsProperty().unbind();
+        popupContent.placeholderProperty().unbind();
+        popupContent.setSkin(null);
         super.dispose();
     }
 }

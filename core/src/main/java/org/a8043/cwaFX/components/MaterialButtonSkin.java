@@ -5,6 +5,7 @@ import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.beans.InvalidationListener;
 import javafx.beans.value.ChangeListener;
+import javafx.css.PseudoClass;
 import javafx.event.EventHandler;
 import javafx.scene.Group;
 import javafx.scene.Node;
@@ -29,6 +30,7 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
     private static final KeyCombination DEFAULT_KEY = new KeyCodeCombination(KeyCode.ENTER);
     private static final KeyCombination CANCEL_KEY = new KeyCodeCombination(KeyCode.ESCAPE);
     private static final double CORNER_RADIUS = 20;
+    private static final PseudoClass HOVER_MOTION = PseudoClass.getPseudoClass("cwa-hover-motion");
 
     private final Group content = new Group();
     private final Pane rippleLayer = new Pane();
@@ -84,6 +86,8 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
         button.addEventHandler(KeyEvent.KEY_RELEASED, keyReleased);
         registerChangeListener(button.loadingProperty(), _ -> updateState());
         registerChangeListener(button.disabledProperty(), _ -> updateState());
+        registerChangeListener(button.hoverProperty(), _ ->
+            button.pseudoClassStateChanged(HOVER_MOTION, isShowing() && canActivate()));
         registerChangeListener(button.focusedProperty(), _ -> {
             if (!button.isFocused()) cancelPress();
         });
@@ -228,6 +232,7 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
         MaterialButton button = getSkinnable();
         boolean showing = isShowing();
         if (!showing || !canActivate()) {
+            button.pseudoClassStateChanged(HOVER_MOTION, false);
             cancelPress();
             clearRipples();
         }
@@ -304,6 +309,7 @@ public class MaterialButtonSkin extends LabeledSkinBase<MaterialButton> {
         if (disposed) return;
         disposed = true;
         MaterialButton button = getSkinnable();
+        button.pseudoClassStateChanged(HOVER_MOTION, false);
         cancelPress();
         clearRipples();
         unobserveTree();

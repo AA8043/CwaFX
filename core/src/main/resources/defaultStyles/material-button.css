@@ -18,6 +18,10 @@
     -fx-border-radius: 20px;
 }
 
+.button.material-button:cwa-hover-motion {
+    transition: -fx-background-color 120ms ease;
+}
+
 .button.material-button:filled-tonal {
     -cwa-button-background: -cwa-button-tonal;
     -cwa-button-hover: -cwa-button-tonal-hover;

@@ -21,9 +21,11 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
+import javafx.scene.layout.CornerRadii;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.paint.RadialGradient;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
@@ -161,14 +163,23 @@ class MaterialComboBoxTest {
                 return null;
             });
             awaitFx(fixture::isFullyOpen);
+            var expanding = new CompletableFuture<Boolean>();
             onFx(() -> {
-                Node cell = fixture.cell("Beijing");
+                assertInstanceOf(MaterialListView.class, fixture.menu());
+                ListCell<?> cell = fixture.cell("Beijing");
+                cell.backgroundProperty().addListener((_, _, background) -> {
+                    if (background != null && background.getFills().stream()
+                        .anyMatch(fill -> fill.getFill() instanceof RadialGradient)) {
+                        expanding.complete(popup.isShowing() && fixture.menu().isMouseTransparent());
+                    }
+                });
                 mouse(cell, MouseEvent.MOUSE_PRESSED);
                 mouse(cell, MouseEvent.MOUSE_RELEASED);
                 assertEquals("Beijing", fixture.comboBox.getValue());
                 fixture.assertClosing(popup);
                 return null;
             });
+            assertTrue(expanding.get(5, TimeUnit.SECONDS));
             awaitFx(() -> !popup.isShowing());
         }
     }
@@ -374,8 +385,8 @@ class MaterialComboBoxTest {
     @Test
     void stylesTheControlAndPopupWithAndWithoutTheApplicationTheme() throws Exception {
         try (Fixture fixture = onFx(Fixture::new)) {
-            onFx(() -> {
-                for (String theme : List.of("standalone", "light", "dark")) {
+            for (String theme : List.of("standalone", "light", "dark")) {
+                onFx(() -> {
                     Scene scene = fixture.stage.getScene();
                     scene.getStylesheets().clear();
                     if (!theme.equals("standalone")) {
@@ -394,11 +405,12 @@ class MaterialComboBoxTest {
                     ListCell<?> cell = fixture.cell("Beijing");
                     assertEquals(Color.web(dark ? "#e4e6eb" : "#333333"), cell.getTextFill());
                     assertEquals(Color.web(dark ? "#2f4a6b" : "#d4e4f8"), fill(cell));
+                    assertEquals(new CornerRadii(8), cell.getBackground().getFills().getFirst().getRadii());
                     fixture.comboBox.setDisable(true);
                     fixture.comboBox.setDisable(false);
-                }
-                return null;
-            });
+                    return null;
+                });
+            }
         }
     }
 
@@ -519,13 +531,16 @@ class MaterialComboBoxTest {
             comboBox.setVisibleRowCount(9);
             comboBox.getItems().clear();
             for (int index = 0; index < 200; index++) comboBox.getItems().add("City " + index);
-            comboBox.setCellFactory(_ -> new ListCell<>() {
-                @Override
-                protected void updateItem(String item, boolean empty) {
-                    super.updateItem(item, empty);
-                    setText(empty ? null : item);
-                    setPrefHeight(getIndex() % 2 == 0 ? 35 : 53);
-                }
+            comboBox.setCellFactory(view -> {
+                assertInstanceOf(MaterialListView.class, view);
+                return new ListCell<>() {
+                    @Override
+                    protected void updateItem(String item, boolean empty) {
+                        super.updateItem(item, empty);
+                        setText(empty ? null : item);
+                        setPrefHeight(getIndex() % 2 == 0 ? 35 : 53);
+                    }
+                };
             });
             comboBox.getSelectionModel().select("City " + selectedIndex);
         }

@@ -40,6 +40,7 @@ final class MaterialListViewSkin<T> extends ListViewSkin<T> {
 
     private final MaterialListView<T> list;
     private final ListFlow<T> flow;
+    private final MaterialListCellMotion<T> cellMotion;
     private final MaterialSpinner spinner = new MaterialSpinner(22);
     private final Map<ListCell<T>, EntryMotion> entries = new IdentityHashMap<>();
     private final ListChangeListener<T> itemsChanged = this::itemsChanged;
@@ -68,9 +69,14 @@ final class MaterialListViewSkin<T> extends ListViewSkin<T> {
     private boolean disposed;
 
     MaterialListViewSkin(MaterialListView<T> list) {
+        this(list, Duration.millis(180));
+    }
+
+    MaterialListViewSkin(MaterialListView<T> list, Duration selectionDuration) {
         super(list);
         this.list = list;
         flow = (ListFlow<T>) getVirtualFlow();
+        cellMotion = new MaterialListCellMotion<>(flow, list, selectionDuration, this::isShowing);
         nativeScroll = flow.getOnScroll();
         spinner.getStyleClass().add("material-list-view-spinner");
         spinner.setManaged(false);
@@ -297,6 +303,7 @@ final class MaterialListViewSkin<T> extends ListViewSkin<T> {
         stopSmoothScroll();
         stopBounce();
         List.copyOf(entries.values()).forEach(EntryMotion::stop);
+        cellMotion.stop();
         pendingAdditions.clear();
     }
 
@@ -421,6 +428,7 @@ final class MaterialListViewSkin<T> extends ListViewSkin<T> {
         if (observedItems != null) observedItems.removeListener(weakItemsChanged);
         flow.setOnScroll(nativeScroll);
         flow.removeEventFilter(MouseEvent.MOUSE_PRESSED, stopWheelMotion);
+        cellMotion.dispose();
         list.removeEventHandler(ScrollEvent.SCROLL, emptyScroll);
         list.setEstimatedViewportItemCount(0);
         getChildren().remove(spinner);

@@ -5,6 +5,7 @@ import javafx.application.Platform;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.css.TransitionEvent;
 import javafx.event.Event;
 import javafx.event.EventType;
 import javafx.fxml.FXMLLoader;
@@ -21,9 +22,14 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
 import javafx.scene.input.ScrollEvent;
+import javafx.scene.layout.Background;
+import javafx.scene.layout.CornerRadii;
 import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import javafx.scene.paint.RadialGradient;
 import javafx.scene.transform.Translate;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -82,6 +88,103 @@ class MaterialListViewTest {
             assertEquals(List.of("FXML"), fromFxml.getItems());
             return null;
         });
+    }
+
+    @Test
+    void usesRoundedCellBackgroundsAcrossThemes() throws Exception {
+        try (Fixture fixture = onFx(() -> new Fixture(items(2)))) {
+            for (String theme : List.of("standalone", "light", "dark")) {
+                onFx(() -> {
+                    var stylesheets = fixture.stage.getScene().getStylesheets();
+                    stylesheets.clear();
+                    if (!theme.equals("standalone")) {
+                        stylesheets.add(getClass().getResource("/defaultStyles/" + theme + ".css").toExternalForm());
+                    }
+                    fixture.list.getSelectionModel().clearSelection();
+                    fixture.root.applyCss();
+                    fixture.root.layout();
+                    var cell = fixture.flow().getVisibleCell(0);
+                    assertRounded(cell.getBackground());
+                    fixture.list.getSelectionModel().select(0);
+                    fixture.root.applyCss();
+                    assertRounded(cell.getBackground());
+                    return null;
+                });
+            }
+        }
+    }
+
+    @Test
+    void animatesHoverAndRevealsTheSelectionColorFromTheClick() throws Exception {
+        try (Fixture fixture = onFx(() -> new Fixture(items(80)))) {
+            Color normal = Color.WHITE;
+            Color hover = Color.web("#eaf3fb");
+            Color selected = Color.web("#c4d9f2");
+            var hoverTransition = new CompletableFuture<Duration>();
+            var expansion = new CompletableFuture<Background>();
+            HoverCell cell = onFx(() -> {
+                fixture.stage.getScene().getStylesheets().add(
+                    getClass().getResource("/defaultStyles/light.css").toExternalForm());
+                fixture.list.setCellFactory(_ -> new HoverCell());
+                fixture.root.applyCss();
+                fixture.root.layout();
+                HoverCell row = (HoverCell) fixture.flow().getVisibleCell(0);
+                assertEquals(normal, row.getBackground().getFills().getLast().getFill());
+                row.backgroundProperty().addListener((_, _, background) -> {
+                    var fill = background.getFills().getLast().getFill();
+                    if (fill instanceof RadialGradient) expansion.complete(background);
+                });
+                row.addEventHandler(TransitionEvent.END, event -> {
+                    if (event.getPropertyName().equals("-fx-background-color")) {
+                        hoverTransition.complete(event.getElapsedTime());
+                    }
+                });
+                return row;
+            });
+            // JavaFX applies the initial style of a newly realized cell immediately.
+            awaitFx(cell::isVisible);
+            onFx(() -> {
+                cell.hover(true);
+                return null;
+            });
+            assertEquals(Duration.millis(120), hoverTransition.get(5, TimeUnit.SECONDS));
+            onFx(() -> {
+                assertEquals(hover, cell.getBackground().getFills().getLast().getFill());
+                assertRounded(cell.getBackground());
+                mouse(cell, MouseEvent.MOUSE_PRESSED, cell.localToScene(8, 12));
+                mouse(cell, MouseEvent.MOUSE_RELEASED, cell.localToScene(8, 12));
+                assertEquals(0, fixture.list.getSelectionModel().getSelectedIndex());
+                assertEquals(hover, cell.getBackground().getFills().getLast().getFill());
+                return null;
+            });
+            Background expanding = expansion.get(5, TimeUnit.SECONDS);
+            assertRounded(expanding);
+            RadialGradient gradient = assertInstanceOf(RadialGradient.class, expanding.getFills().getLast().getFill());
+            assertEquals(8, gradient.getCenterX(), .01);
+            assertEquals(12, gradient.getCenterY(), .01);
+            assertEquals(selected, gradient.getStops().getFirst().getColor());
+            assertTrue(gradient.getStops().get(1).getOffset() < 1);
+            awaitFx(() -> selected.equals(cell.getBackground().getFills().getLast().getFill()));
+            onFx(() -> {
+                assertRounded(cell.getBackground());
+                fixture.list.getSelectionModel().clearSelection();
+                fixture.root.applyCss();
+                assertEquals(hover, cell.getBackground().getFills().getLast().getFill());
+                return null;
+            });
+        }
+    }
+
+    private static void assertRounded(Background background) {
+        assertFalse(background.getFills().isEmpty());
+        var radii = new CornerRadii(8);
+        background.getFills().forEach(fill -> assertEquals(radii, fill.getRadii()));
+    }
+
+    private static final class HoverCell extends ListCell<Integer> {
+        void hover(boolean value) {
+            setHover(value);
+        }
     }
 
     @Test

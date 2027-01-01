@@ -7,6 +7,7 @@ import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.css.PseudoClass;
+import javafx.css.TransitionEvent;
 import javafx.event.ActionEvent;
 import javafx.event.Event;
 import javafx.event.EventType;
@@ -113,6 +114,55 @@ class MaterialButtonTest {
             assertEquals("Save document", button.queryAccessibleAttribute(AccessibleAttribute.TEXT));
             return null;
         });
+    }
+
+    @Test
+    void transitionsBetweenNormalAndHoverColors() throws Exception {
+        var entering = new CompletableFuture<Duration>();
+        var leaving = new CompletableFuture<Duration>();
+        Color normal = Color.web("#4a90d9");
+        Color hovered = Color.web("#5a9fe6");
+        class HoverButton extends MaterialButton {
+            void hover(boolean value) {
+                setHover(value);
+            }
+        }
+        HoverButton button = onFx(HoverButton::new);
+        Stage stage = onFx(() -> {
+            Stage window = new Stage();
+            window.setScene(new Scene(new VBox(button), 160, 90));
+            window.show();
+            button.applyCss();
+            assertEquals(normal, button.getBackground().getFills().getFirst().getFill());
+            button.addEventHandler(TransitionEvent.END, event -> {
+                if (event.getPropertyName().equals("-fx-background-color")) {
+                    (button.isHover() ? entering : leaving).complete(event.getElapsedTime());
+                }
+            });
+            return window;
+        });
+        try {
+            onFx(() -> {
+                button.hover(true);
+                return null;
+            });
+            assertEquals(Duration.millis(120), entering.get(5, TimeUnit.SECONDS));
+            onFx(() -> {
+                assertEquals(hovered, button.getBackground().getFills().getFirst().getFill());
+                button.hover(false);
+                return null;
+            });
+            assertEquals(Duration.millis(120), leaving.get(5, TimeUnit.SECONDS));
+            onFx(() -> {
+                assertEquals(normal, button.getBackground().getFills().getFirst().getFill());
+                return null;
+            });
+        } finally {
+            onFx(() -> {
+                stage.close();
+                return null;
+            });
+        }
     }
 
     @Test

@@ -71,6 +71,7 @@
 }
 
 .list-view.material-combo-box-popup {
+    -cwa-list-accent: -cwa-combo-accent;
     -fx-padding: 4px;
     -fx-background-color: -cwa-combo-menu-surface;
     -fx-background-insets: 0;
@@ -87,7 +88,6 @@
     -fx-padding: 8px 10px;
     -fx-background-color: transparent;
     -fx-background-insets: 0;
-    -fx-background-radius: 4px;
     -fx-text-fill: -cwa-combo-text;
 }
 
